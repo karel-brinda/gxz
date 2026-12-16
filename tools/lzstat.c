@@ -4,7 +4,7 @@
 // report where the compressed bits go, by symbol type (literal, match,
 // rep0, rep1-3, short rep) and by data class (FASTA sequence vs. text).
 //
-// Build: part of the CMake build (build/lzstat), or cc -O2 -o lzstat tools/lzstat.c -lm
+// Build: part of the CMake build (./lzstat), or cc -O2 -o lzstat tools/lzstat.c -lm
 // Usage: lzstat file.tar.xz
 
 #include <math.h>

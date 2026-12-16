@@ -2,9 +2,11 @@
 #
 # GXZ: domain-specialized XZ encoders for genomic data.
 #
-#   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-#   cmake --build build -j 4          # build/gxz (and build/lzstat, build/kcov)
-#   ctest --test-dir build            # edge suites (need python3, xz, bzip2, tar)
+#   cmake .
+#   make -j 4                         # ./gxz (and ./lzstat, ./kcov)
+#   ctest                             # edge suites (need python3, xz, bzip2, tar)
+#
+# The build type defaults to Release (-O2 -DNDEBUG).
 
 cmake_minimum_required(VERSION 3.16...4.0)
 

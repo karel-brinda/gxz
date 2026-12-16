@@ -7,7 +7,7 @@
 # Usage (from the repository root): out_edge.sh [<gxz>]
 # Prints one line per case and "N/N passed"; exits 1 if any case failed.
 set -u
-g=${1:-build/gxz}
+g=${1:-./gxz}
 case $g in /*) ;; *) g=$(pwd)/$g;; esac
 t=$(mktemp -d "${TMPDIR:-/tmp}/out_edge.XXXXXX") || exit 1
 trap 'rm -rf "$t"' EXIT

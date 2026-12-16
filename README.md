@@ -27,10 +27,10 @@ or macOS.
 
 ```bash
 git clone https://github.com/karel-brinda/gxz && cd gxz
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j 4                  # build/gxz
-ctest --test-dir build                    # optional: edge suites (python3, xz, bzip2 and tar on PATH)
-cmake --install build --prefix ~/.local   # optional
+cmake .
+make -j 4                                 # ./gxz
+ctest                                     # optional: edge suites (python3, xz, bzip2 and tar on PATH)
+cmake --install . --prefix ~/.local       # optional
 ```
 
 Packages of the libraries: `liblzma-dev zlib1g-dev libbz2-dev` (Debian, Ubuntu), `xz-devel zlib-devel

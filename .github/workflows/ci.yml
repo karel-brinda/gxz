@@ -32,12 +32,12 @@ jobs:
 
       - name: Build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-Wall -Wextra"
-          cmake --build build -j 4
-          build/gxz --version
+          cmake -DCMAKE_C_FLAGS="-Wall -Wextra" .
+          make -j 4
+          ./gxz --version
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure -j 2
+        run: ctest --output-on-failure -j 2
 
   sanitizers:
     name: ASan + UBSan (ubuntu-latest)
@@ -53,10 +53,10 @@ jobs:
 
       - name: Build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
-          cmake --build build -j 4
+          cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined" .
+          make -j 4
 
       - name: Test
         # bzip2_parallel compresses up to ~50 MB per case: too slow under ASan.
-        run: ctest --test-dir build --output-on-failure -j 2 -E bzip2_parallel
+        run: ctest --output-on-failure -j 2 -E bzip2_parallel

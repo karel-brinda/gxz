@@ -9,7 +9,7 @@
 # Usage (from the repository root): bz2_edge.sh [<gxz>]
 # Prints failures and "N/N passed"; exits 1 if any case failed.
 set -u
-g=${1:-build/gxz}
+g=${1:-./gxz}
 t=$(mktemp -d "${TMPDIR:-/tmp}/bz2_edge.XXXXXX") || exit 1
 trap 'rm -rf "$t"' EXIT
 pass=0; total=0

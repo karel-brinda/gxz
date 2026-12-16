@@ -19,7 +19,7 @@
 // input files (FASTA headers and line feeds included), which differs from
 // the tar stream by 512-byte headers and padding only.
 //
-// Build: part of the CMake build (build/kcov), or cc -O2 -o kcov tools/kcov.c -lz
+// Build: part of the CMake build (./kcov), or cc -O2 -o kcov tools/kcov.c -lz
 // Usage: kcov [-k K] [-m MOD] [-w WINDOW_MIB] genome_list.txt
 //        (K <= 32, default 24; one k-mer in MOD is sampled, default 64;
 //        window default 64 MiB; inputs raw or gzip FASTA)

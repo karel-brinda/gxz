@@ -3,7 +3,7 @@
 How the BMS mode (`gxz bms`) was added, as the steps to repeat for another kind of genomic data. A data mode is
 an input adapter plus a few policy rows; the encoder core, the `.xz` serialization and the decoder side are not
 touched (`../ARCHITECTURE.md`). Source paths are relative to `src/`; commands run from the repository root,
-with `G=build/gxz`.
+with `G=./gxz`.
 
 ## 0. Before writing code
 
@@ -19,7 +19,7 @@ with `G=build/gxz`.
 
    `--raw` codes one file as one `.xz` stream, without FASTA or tar handling. For BMS this showed +12.4% and
    +1.3% over `xz -9` on the development superstring (caps: +10% and +1%), i.e. how much policy was missing.
-3. Look at what stock `xz` does on the data: `build/lzstat file.xz` (bits by symbol class, match lengths,
+3. Look at what stock `xz` does on the data: `./lzstat file.xz` (bits by symbol class, match lengths,
    distance slots; `LZSTAT_HIST=1` for histograms; `lzstat file from to` dumps a byte range). The BMS policy
    came from two such comparisons (repeats shorter than k; nearest occurrence versus longest occurrence).
 

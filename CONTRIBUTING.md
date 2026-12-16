@@ -5,15 +5,17 @@ Read `docs/ARCHITECTURE.md` first; `docs/recipes/add-mode.md` walks through addi
 ## Build
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j "$(( $(getconf _NPROCESSORS_ONLN) / 2 ))"     # build/gxz, build/lzstat, build/kcov
+cmake .
+make -j "$(( $(getconf _NPROCESSORS_ONLN) / 2 ))"     # ./gxz, ./lzstat, ./kcov
 ```
 
 Needs a C11 compiler, CMake, liblzma, zlib (gzip input) and libbz2 (`.bz2` members of `gxz bms`;
-`-DGXZ_BMS=OFF` builds without it and without that command). `-DCMAKE_C_FLAGS=-DGXZ_PROFILE` keeps helper functions out of line for sampling
-profilers; `-DCMAKE_C_FLAGS=-g` gives line numbers.
+`-DGXZ_BMS=OFF` builds without it and without that command). The build type defaults to `Release` (`-O2
+-DNDEBUG`). `cmake -DCMAKE_C_FLAGS=-DGXZ_PROFILE .` keeps helper functions out of line for sampling profilers;
+`-DCMAKE_C_FLAGS=-g` gives line numbers. CMake remembers options in `CMakeCache.txt`: delete it (and
+`CMakeFiles/`) to start again from the defaults, or `git clean -fdX` to remove every build file.
 
-`gxz` is also the name of the Go XZ command of some distributions: call the binary by path (`build/gxz`).
+`gxz` is also the name of the Go XZ command of some distributions: call the binary by path (`./gxz`).
 
 ## Invariants (a change that breaks one is a bug)
 
@@ -30,17 +32,17 @@ profilers; `-DCMAKE_C_FLAGS=-g` gives line numbers.
 ## Tests
 
 ```bash
-ctest --test-dir build --output-on-failure       # all of the below; python3, xz, bzip2 and tar on PATH
+ctest --output-on-failure        # all of the below; python3, xz, bzip2 and tar on PATH
 ```
 
 or one suite at a time, from the repository root (`XZ=<path>` selects another stock `xz`):
 
 ```bash
-python3 tests/edge_suite.py build/gxz xz "$TMPDIR/edge" 1 4   # Phylo edge cases
-sh tests/ms_edge.sh build/gxz        # BMS edge cases and rejections (verifier: tests/ms_verify.sh)
-sh tests/out_edge.sh build/gxz       # outputs that are inputs, links, failed runs, thread counts
-sh tests/bz2_edge.sh build/gxz       # parallel .bz2 members = bzip2 -9, byte for byte
-build/crc_test                       # CRC64 of gxz against liblzma's
+python3 tests/edge_suite.py ./gxz xz "$TMPDIR/edge" 1 4   # Phylo edge cases
+sh tests/ms_edge.sh ./gxz            # BMS edge cases and rejections (verifier: tests/ms_verify.sh)
+sh tests/out_edge.sh ./gxz           # outputs that are inputs, links, failed runs, thread counts
+sh tests/bz2_edge.sh ./gxz           # parallel .bz2 members = bzip2 -9, byte for byte
+./crc_test                           # CRC64 of gxz against liblzma's
 ```
 
 All suites must pass before a commit that touches the encoder, an adapter or the output code, and the archive
