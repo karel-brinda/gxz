@@ -9,8 +9,8 @@ encoders specialized for one kind of data each. Everything it writes is read by 
 | `gxz phylo` | phylogenetically ordered bacterial genomes (FASTA, optionally gzip) | MiniPhy-style `.tar.xz` |
 | `gxz bms` | components of a BiGreedy Masked Superstring (BMS) archive of a k-mer set | `.bms`: tar of `.xz` and `.bz2` members |
 
-Presets, the same for both commands (sizes are guaranteed targets per dataset, measured against stock `xz` on
-the same bytes; see the benchmark tables of the release for what is validated):
+Presets, the same for both commands. Each size target applies to every dataset separately and is measured
+against stock `xz` on the same bytes; the release notes state on which data each target has been validated.
 
 | Preset | Size target | Goal |
 |---|---|---|
@@ -18,14 +18,25 @@ the same bytes; see the benchmark tables of the release for what is validated):
 | *(none)* | at most 1% above `xz -9 -T1` | throughput at the size of `xz -9` |
 | `--small` | at most 1% above `xz -e --lzma2=preset=9,dict=1500MiB,nice=250 -T1` | smallest archive |
 
-## Build
+## Installation
+
+Requirements: a C11 compiler, CMake ≥ 3.16, liblzma (XZ Utils ≥ 5.2, with its header), zlib and libbz2; Linux
+or macOS.
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 4      # build/gxz (and build/xz)
+git clone https://github.com/karel-brinda/gxz && cd gxz
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j 4                  # build/gxz
+ctest --test-dir build                    # optional: edge suites (python3, xz, bzip2 and tar on PATH)
+cmake --install build --prefix ~/.local   # optional
 ```
 
-Needs zlib and, for `gxz bms`, libbz2. Some systems ship another program called `gxz` (Go XZ): run this one by
-path.
+Packages of the libraries: `liblzma-dev zlib1g-dev libbz2-dev` (Debian, Ubuntu), `xz-devel zlib-devel
+bzip2-devel` (Fedora), `brew install xz` (macOS: zlib and libbz2 come with the system). `-DGXZ_BMS=OFF` builds
+without libbz2 and without `gxz bms`.
+
+Some systems ship another program called `gxz` (the XZ command of Go): check with `gxz --version`, or run this one
+by path.
 
 ## `gxz phylo`
 
@@ -53,11 +64,35 @@ tar -xf x.bms && xz -d x.superstr.xz && bzip2 -d x.mask.bz2 x.joins.bz2 x.abunda
 
 The superstring is coded by the GXZ encoder as `.xz`; mask, joins and abundances are the streams of `bzip2 -9`
 (written in-process by the unmodified libbz2, in parallel with `-T<N>`). The superstring is stored in upper case
-(with a separate mask, case carries no information); mask, joins and abundances are kept byte for byte. A
-case-encoded masked superstring must be split first (`kmercamel ms2mssep`). Before writing, `gxz bms` checks that
-mask and joins are digits `0` and `1`, one per position of the superstring (a final line feed is optional and not
-counted), and that there are as many abundances as unitigs. `-T<N>` with
-N > 1 is available with `--fast`.
+(with a separate mask, case carries no information); mask, joins and abundances are kept byte for byte. Before
+writing, `gxz bms` checks that mask and joins are digits `0` and `1`, one per position of the superstring (a
+final line feed is optional and not counted), and that there are as many abundances as unitigs. `-T<N>` with
+N > 1 is available with `--fast`. [KmerCamel](https://github.com/masked-superstrings/kmercamel) writes the
+components.
+
+## Does nucleotide case matter?
+
+**Uppercase and lowercase letters represent the same nucleotide in both modes.** Both modes store every
+nucleotide in order, in uppercase. The original capitalization of the sequence is lost.
+
+| Input | Sequence supplied | Sequence recovered | What happens to case |
+|---|---|---|---|
+| `gxz phylo` FASTA | `aCgT` | `ACGT` | GXZ uppercases sequence lines and preserves header case. |
+| `gxz bms` superstring | `aCgT` | `ACGT` | GXZ uppercases only the superstring. The separate 0/1 mask is byte-exact. |
+
+Keep the original FASTA if you need lowercase annotations such as soft masking. A masked superstring that
+encodes membership in letter case must be split first with `kmercamel ms2mssep`; changing case before splitting
+destroys the mask. For example, `ACgt` splits into superstring `ACGT` and mask `1100`:
+
+```bash
+printf '>example\nACgt\n' > example.msfa
+kmercamel ms2mssep -s example.superstr -m example.mask example.msfa
+gxz bms example.superstr example.mask example.bms
+tar -xOf example.bms example.superstr.xz | xz -dc     # ACGT
+tar -xOf example.bms example.mask.bz2 | bzip2 -dc     # 1100
+```
+
+The `--raw` option bypasses both input adapters and preserves every byte.
 
 ## Guarantees
 
@@ -70,6 +105,14 @@ N > 1 is available with `--fast`.
 
 ## More
 
-`ARCHITECTURE.md` (how it is built), `CONTRIBUTING.md` (invariants, tests, measuring), `recipes/add-mode.md`
-(adding a data mode), `bench/` (verification and benchmark scripts). GXZ was developed with AI coding agents
-under human supervision; the provenance of every adopted idea is in the project's engineering logs.
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (how it is built), [`CONTRIBUTING.md`](CONTRIBUTING.md)
+(invariants, tests, measuring), [`docs/recipes/add-mode.md`](docs/recipes/add-mode.md) (adding a data mode),
+`tools/` (`lzstat`: where the bits of an `.xz` stream go; `kcov`: where the sequence of a genome list could be
+copied from).
+
+GXZ was developed with AI coding agents (Claude, with reviews by other models) under human supervision. The
+commit history records the source of each adopted idea.
+
+## License
+
+[MIT](LICENSE). GXZ links liblzma (0BSD), zlib (zlib license) and libbz2 (BSD-style bzip2 license).

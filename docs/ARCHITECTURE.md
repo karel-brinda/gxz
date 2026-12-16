@@ -1,15 +1,16 @@
 # GXZ architecture
 
-GXZ (`gxz`) is a set of domain-specialized LZMA2 encoders inside the XZ Utils source tree. Every `.xz` it writes
-is an ordinary stream (one Stream, one Block, LZMA2, CRC64) that unmodified `xz` decodes; there is no decoder
-code in `src/gxz/`. Two data modes exist, each a command:
+GXZ (`gxz`) is a set of domain-specialized LZMA2 encoders. Every `.xz` it writes is an ordinary stream (one
+Stream, one Block, LZMA2, CRC64) that unmodified `xz` decodes; there is no decoder code in `src/`. liblzma is
+used only through its public API (headers, index and footer of the `.xz` Stream, CRC64, the stock encoder of
+`--stock`). Two data modes exist, each a command:
 
 | Command | Input | Output |
 |---|---|---|
 | `gxz phylo` | ordered list of bacterial genome FASTA files | MiniPhy-style `.tar.xz` (canonical ustar of normalized FASTA) |
 | `gxz bms` | components of a BiGreedy Masked Superstring archive | tar of one `.xz` (superstring) and `.bz2` members (mask, joins, abundances) |
 
-The code separates three concerns. A data mode touches the first two and never the third.
+The code (`src/`) separates three concerns. A data mode touches the first two and never the third.
 
 ```
  inputs ──► input adapter ──► bytes + spans ──► shared encoder core ──► .xz
@@ -46,8 +47,8 @@ bytes it is given, whatever they are.
 - `mode_policy[]` (same file) lists what another data mode changes: rows of (data mode, preset, tuning index,
   value). BMS has nine rows (for `--fast` a denser 16-mer index and diagonals followed through denser
   mismatches; for default and `--small` an occurrence chain of the longest seed).
-- `--tune=IDX:VALUE[,...]` overrides both (development and ablations; e.g. `bench/ms_run.sh` undoes the BMS rows
-  to measure the generic policy).
+- `--tune=IDX:VALUE[,...]` overrides both (development and ablations; e.g. undoing the BMS rows measures the
+  generic policy on BMS data).
 
 Nothing else depends on the data mode: no branch on it exists in the parser, the coder or the serialization.
 
@@ -85,7 +86,7 @@ the reference path for ablations and tests.
 - **Input bounds and look-ahead.** The window buffer has 64 readable bytes after its end; seed tables read 16
   bytes ahead (`DT_LOOK`) and only insert positions that have them.
 - **Resets.** One dictionary reset, at the first chunk; none later (also in uncompressed chunks). Coder state is
-  reset where a wave of several slices is coded in parallel. `bench/lzstat` counts both.
+  reset where a wave of several slices is coded in parallel. `tools/lzstat` counts both.
 - **Threads.** `-T1` creates no thread. `-T<N>` uses a pool of N threads including the caller (`pool_*`); the
   Phylo loader runs as a job of that pool. The live optimal parse is serial, so default and `--small` use the
   `--fast`-style wave parser with `-T<N>`, N > 1 (larger output; `gxz bms` rejects that combination).
@@ -96,7 +97,8 @@ the reference path for ablations and tests.
 
 ## 5. Checking an archive
 
-`bench/verify.sh` (Phylo: `xz -t`, SHA-256 of the whole canonical tar stream, members, payload hash, one Stream
-and Block), `bench/ms_verify.sh` (BMS: every member with stock `xz` or `bzip2`, `.bz2` members byte-identical to
-`bzip2 -9`), `bench/lzstat` (symbol statistics, dictionary and state resets). Edge suites: `bench/edge_suite.py`
-(Phylo), `bench/ms_edge.sh` (BMS), `bench/out_edge.sh` (output safety), `bench/bz2_edge.sh` (parallel bzip2).
+Phylo: `xz -t`, SHA-256 of the whole canonical tar stream, members and their order, payload hash, one Stream
+and Block (`xz --list --verbose`). `tests/ms_verify.sh` (BMS: every member with stock `xz` or `bzip2`, `.bz2`
+members byte-identical to `bzip2 -9`), `tools/lzstat` (symbol statistics, dictionary and state resets). Edge
+suites (`ctest`): `tests/edge_suite.py` (Phylo), `tests/ms_edge.sh` (BMS), `tests/out_edge.sh` (output safety),
+`tests/bz2_edge.sh` (parallel bzip2).

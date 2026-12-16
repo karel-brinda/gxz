@@ -2976,7 +2976,7 @@ ftok_lits(slice_t *sl, uint32_t n)
 ////////////////////////////////////////////////////////////////////////
 //
 // Stock xz -9 codes novel DNA mostly as 9-12-byte matches to the nearest
-// earlier occurrence of those bytes (measured with bench/lzstat on the
+// earlier occurrence of those bytes (measured with tools/lzstat on the
 // B9 archives: distances of 2^11...2^18 at 18-22 bits per match), which
 // its binary-tree match finder returns for every length (S&M Section
 // 6.26; xz:lz/lz_encoder_mf.c, bt4) and which pays once matches dominate

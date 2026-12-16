@@ -2,8 +2,8 @@
 
 How the BMS mode (`gxz bms`) was added, as the steps to repeat for another kind of genomic data. A data mode is
 an input adapter plus a few policy rows; the encoder core, the `.xz` serialization and the decoder side are not
-touched (`ARCHITECTURE.md`). Paths are relative to `src/gxz/`; commands run from the superproject root, with
-`S=xz-stage2-claude-fable-5.2-high/src/gxz` and `G=xz-stage2-claude-fable-5.2-high/build/gxz`.
+touched (`../ARCHITECTURE.md`). Source paths are relative to `src/`; commands run from the repository root,
+with `G=build/gxz`.
 
 ## 0. Before writing code
 
@@ -19,7 +19,7 @@ touched (`ARCHITECTURE.md`). Paths are relative to `src/gxz/`; commands run from
 
    `--raw` codes one file as one `.xz` stream, without FASTA or tar handling. For BMS this showed +12.4% and
    +1.3% over `xz -9` on the development superstring (caps: +10% and +1%), i.e. how much policy was missing.
-3. Look at what stock `xz` does on the data: `bench/lzstat file.xz` (bits by symbol class, match lengths,
+3. Look at what stock `xz` does on the data: `build/lzstat file.xz` (bits by symbol class, match lengths,
    distance slots; `LZSTAT_HIST=1` for histograms; `lzstat file from to` dumps a byte range). The BMS policy
    came from two such comparisons (repeats shorter than k; nearest occurrence versus longest occurrence).
 
@@ -56,26 +56,30 @@ byte-identical.
 ## 4. Add datasets
 
 - A preparation script that turns the published files into the mode's input, with checks on every stage
-  (`bench/ms_prep.sh`: download checked by MD5, split with KmerCamel, equal lengths, mask alphabet).
+  (for BMS: download checked against the published MD5, split with KmerCamel, equal lengths, mask alphabet).
 - Declare development and evaluation datasets before tuning; tune on development data only.
 
 ## 5. Stock references
 
 ```bash
-sh $S/bench/ms_ref.sh <dataset> ...     # B9 = xz -9 -T1 of the superstring; bzip2 -9 of the other components
-sh $S/bench/ms_bmm.sh <dataset> ...     # BMM = xz -e --lzma2=preset=9,dict=1500MiB,nice=250 -T1
+export XZ_OPT= XZ_DEFAULTS=
+tr a-z A-Z < x.superstr > x.SUPER                                          # the bytes gxz bms stores
+xz -9 -T1 -c x.SUPER > x.SUPER.b9.xz                                       # B9
+xz -e --lzma2=preset=9,dict=1500MiB,nice=250 -T1 -c x.SUPER > x.SUPER.bmm.xz   # BMM (needs up to ~16 GB)
+bzip2 -9 -c x.mask > x.mask.bz2                                            # the other components, fixed codecs
+shasum -a 256 x.SUPER > x.SUPER.sha256
 ```
 
-References are made from exactly the bytes the specialized encoder stores (BMS: the uppercase superstring). Each
-reference is decoded once and bound to the SHA-256 of that input (`bench/ms_refsum.py`, sidecar `<reference>.sha256`);
-`ms_run.sh` judges a cap only against a reference bound to the current input, so a replaced or differently cased
-input cannot be compared with an old archive of the same name.
+References are made from exactly the bytes the specialized encoder stores (BMS: the uppercase superstring).
+Decode each reference once and bind it to the SHA-256 of that input (a `.sha256` sidecar); judge a cap only
+against a reference bound to the current input, so a replaced or differently cased input cannot be compared
+with an old archive of the same name.
 
 ## 6. Correctness checks
 
-- A verifier that uses stock tools only (`bench/ms_verify.sh`: `tar -tf`, `xz -t`, `bzip2 -t`, decoded bytes
+- A verifier that uses stock tools only (`tests/ms_verify.sh`: `tar -tf`, `xz -t`, `bzip2 -t`, decoded bytes
   against the inputs, one Stream and Block, one dictionary reset).
-- An edge suite (`bench/ms_edge.sh`): sizes around chunk and slice boundaries, empty inputs, every byte value,
+- An edge suite (`tests/ms_edge.sh`, registered in `CMakeLists.txt` for `ctest`): sizes around chunk and slice boundaries, empty inputs, every byte value,
   all presets and thread counts that the mode exposes, and every rejection, each with unchanged inputs.
 - The existing suites must still pass, and the Phylo archives of `mpneumo` must be byte-identical unless the
   change is meant to alter them (`CONTRIBUTING.md`).
@@ -83,15 +87,17 @@ input cannot be compared with an old archive of the same name.
 ## 7. Quick benchmark and the three-path comparison
 
 ```bash
-sh $S/bench/ms_run.sh $G <commit> bms     fast <dataset> ...   # the mode's policy
-sh $S/bench/ms_run.sh $G <commit> generic fast <dataset> ...   # shared encoder, Phylo policy (rows undone with --tune)
-sh $S/bench/ms_run.sh $G <commit> stock   fast <dataset> ...   # unmodified liblzma -9
+$G bms --fast -T1 -v                      x.superstr x.mask x.bms           # the mode's policy
+$G bms --fast -T1 -v --tune=<undo rows>   x.superstr x.mask x.generic.bms   # shared encoder, Phylo policy
+$G bms --fast -T1 -v --stock              x.superstr x.mask x.stock.bms     # unmodified liblzma -9
 ```
 
-All three run `gxz bms -T1 -v` on identical components, so sizes and times are comparable end to end; presets
-`fast`, `default`, `small`. The script verifies each archive, tests the exact size against the cap (1.10 × B9,
-1.01 × B9, 1.01 × BMM) and exits non-zero if a row of the mode's policy fails. Rows go to
-`benchmarking-files/<tag>/ms_results.tsv`, timing rows to `timings.tsv`. `MS_UNTIMED=1` gives sizes only.
+All three run on identical components, so sizes and times are comparable end to end; likewise for the default
+preset and `--small`. `--tune` takes the tuning indices of the mode's `mode_policy[]` rows with the Phylo
+defaults of `gxz_genome_open`; for BMS in v0.1.0: `--tune=1:4,18:6,3:2,10:8,16:64,17:256` (`--fast`),
+`--tune=42:0` (default), `--tune=42:0,34:2032` (`--small`). Verify each archive (`tests/ms_verify.sh`), test the exact size of the
+superstring member against the cap (1.10 × B9, 1.01 × B9, 1.01 × BMM), and record every row, including
+failures, with the commit.
 
 ## 8. Report
 
