@@ -1,185 +1,226 @@
-# GXZ — genomic XZ
+# GXZ – XZ for genomic data
 
+Fast, domain-specialized [XZ](https://tukaani.org/xz/) compression for genomic data. GXZ compresses much faster than `xz -9` at close to the same archive size while writing standard `.xz` streams (and standard `.bz2` bit vectors in BMS archives). Everything it produces decompresses with unmodified `xz`, `tar`, and `bzip2` — no custom format, no GXZ decompressor.
+
+[![Project Info](https://img.shields.io/badge/Project-Info-blue)](https://brinda.eu/mof)
 [![CI](https://github.com/karel-brinda/gxz/actions/workflows/ci.yml/badge.svg)](https://github.com/karel-brinda/gxz/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-`gxz` compresses genomic data into ordinary `.xz` streams, much faster than `xz` at close to the same size, with
-encoders specialized for one kind of data each. Everything it writes is read by unmodified `xz`, `tar` and
-`bzip2`; there is no GXZ decompressor.
+<h2>Contents</h2>
 
-| Command | Data | Output |
+<!-- vim-markdown-toc GFM -->
+
+* [1. Overview](#1-overview)
+* [2. Installation](#2-installation)
+* [3. Phylogenetically ordered genomes (gxz phylo)](#3-phylogenetically-ordered-genomes-gxz-phylo)
+* [4. Masked superstrings (gxz bms)](#4-masked-superstrings-gxz-bms)
+* [5. Raw byte streams (gxz raw)](#5-raw-byte-streams-gxz-raw)
+* [6. Extending GXZ to your own genomic data](#6-extending-gxz-to-your-own-genomic-data)
+* [7. FAQ](#7-faq)
+* [8. Related papers and software](#8-related-papers-and-software)
+* [9. Issues](#9-issues)
+* [10. Changelog](#10-changelog)
+* [11. License](#11-license)
+* [12. Contact](#12-contact)
+
+<!-- vim-markdown-toc -->
+
+
+## 1. Overview
+
+Stock `xz -9` achieves strong compression on structured genomic data, but it is tuned for arbitrary byte streams: it runs slowly on gigabytes of DNA, and stock `xz -T` splits streams into independent blocks that reset the dictionary and lose cross-genome matches. GXZ keeps the standard `.xz` format and replaces the encoder with genomic match-finding and continuous-dictionary multithreading.
+
+| Command | Input | Output |
 |---|---|---|
-| `gxz phylo` | phylogenetically ordered bacterial genomes (FASTA, optionally gzip) | MiniPhy-style `.tar.xz` |
-| `gxz bms` | components of a BiGreedy Masked Superstring (BMS) archive of a k-mer set | `.bms`: tar of `.xz` and `.bz2` members |
-| `gxz raw` | one file or byte stream, preserved exactly | `.xz` |
+| `gxz phylo` | Phylogenetically ordered bacterial genomes (FASTA, plain or `.gz`) | MiniPhy-style `.tar.xz` |
+| `gxz bms` | Components of a BiGreedy Masked Superstring (BMS) archive | `.bms` (`tar` of `.xz` + `.bz2` members) |
+| `gxz raw` | One file or byte stream, preserved byte for byte | `.xz` |
 
-All three commands accept the same presets. The size targets below apply to the Phylo and BMS benchmarks
-on each dataset separately. See [`CHANGELOG.md`](CHANGELOG.md) for validation results. Compression ratios
-on arbitrary raw input depend on its contents.
+All three commands share three effort presets (targets apply per dataset in the Phylo and BMS suites; see [`CHANGELOG.md`](CHANGELOG.md)):
 
-| Preset | Size target | Goal |
+| Preset | Size target | Intended use |
 |---|---|---|
-| `--fast` | at most 10% above `xz -9 -T1` | highest throughput |
-| *(none)* | at most 1% above `xz -9 -T1` | throughput at the size of `xz -9` |
-| `--small` | at most 1% above `xz -e --lzma2=preset=9,dict=1500MiB,nice=250 -T1` | smallest archive |
+| `--fast` | ≤ 10% above `xz -9 -T1` | Highest speed; supports multithreading (`-T<N>`) |
+| *(none)* | ≤ 1% above `xz -9 -T1` | Faster compression at essentially `xz -9` size |
+| `--small` | ≤ 1% above `xz -e --lzma2=preset=9,dict=1500MiB,nice=250 -T1` | Smallest archive (longer dictionary history) |
 
-Use `--stock` to run the same input processing with liblzma preset 9 for the XZ stream.
-In BMS this applies to the superstring. The bit vectors still use bzip2.
+Pass `--stock` to run the same input handling with unmodified `liblzma` preset 9 for direct baseline comparisons.
 
-## Installation
 
-Requirements: a C11 compiler, CMake ≥ 3.16, liblzma (XZ Utils ≥ 5.2, with its header), zlib and libbz2; Linux
-or macOS.
+## 2. Installation
+
+Requirements (Linux x86-64/arm64, macOS arm64): a C11 compiler, CMake ≥ 3.16, `liblzma` (≥ 5.2, with headers), `zlib`, and `libbz2` (optional with `-DGXZ_BMS=OFF`).
 
 ```bash
+# Dependencies:
+#   Debian/Ubuntu: sudo apt-get install build-essential cmake pkg-config liblzma-dev zlib1g-dev libbz2-dev
+#   Fedora:        sudo dnf install gcc cmake pkgconf-pkg-config xz-devel zlib-devel bzip2-devel
+#   macOS:         brew install cmake xz pkgconf   (zlib and libbz2 come with macOS)
+
 git clone https://github.com/karel-brinda/gxz && cd gxz
 cmake .
-make -j 4                                 # ./gxz
-ctest                                     # optional: edge suites (python3, xz, bzip2 and tar on PATH)
-cmake --install . --prefix ~/.local       # optional
+make -j 4                               # builds ./gxz (and diagnostic tools ./lzstat, ./kcov)
+ctest --output-on-failure               # optional (needs python3, xz, bzip2, tar)
+cmake --install . --prefix ~/.local     # optional
 ```
 
-Packages of the libraries: `liblzma-dev zlib1g-dev libbz2-dev` (Debian, Ubuntu), `xz-devel zlib-devel
-bzip2-devel` (Fedora), `brew install xz` (macOS: zlib and libbz2 come with the system). `-DGXZ_BMS=OFF` builds
-without libbz2 and without `gxz bms`.
+Build without `libbz2` (disables `gxz bms`): `cmake -DGXZ_BMS=OFF . && make -j 4`.
 
-Some systems ship another program called `gxz` (the XZ command of Go): check with `gxz --version`, or run this one
-by path.
 
-## `gxz phylo`
+## 3. Phylogenetically ordered genomes (gxz phylo)
 
-`gxz phylo [options] [INPUT ...] OUTPUT`
+```text
+gxz phylo [options] [INPUT ...] OUTPUT
+```
 
-The **last argument is the output**. Supply FASTA files (plain or gzip) in the order you want them
-archived. With `-l` or `--list`, each input is a text file containing one genome path per line. GXZ reads
-the lists in order and resolves paths from the current working directory. It never reorders or
-reorients sequences. Omitting the command selects `phylo`.
+Compresses microbial genome collections ordered along a phylogeny (for example with [MiniPhy](https://github.com/karel-brinda/miniphy) or [Attotree](https://github.com/karel-brinda/attotree)) into MiniPhy-style `.tar.xz` archives. **The last positional argument is always the output.** Omitting the command selects `phylo`. GXZ preserves input order verbatim and never reorders or reverse-complements sequences.
 
 ```bash
+# Direct FASTA files (plain or .gz)
 gxz phylo a.fa b.fa.gz pair.tar.xz
+
+# Ordered list of genome paths (-l / --list), default preset (~xz -9 size)
 gxz phylo -l genomes.list collection.tar.xz
-gxz phylo --fast -T8 -d batch -l first.list second.list all.tar.xz
+
+# Fast multithreaded compression across lists with a member directory prefix
+gxz phylo --fast -T8 -d batch01 -l first.list second.list all.tar.xz
+
+# Smallest archive (longer dictionary history)
 gxz phylo --small -l genomes.list compact.tar.xz
+
+# Standard decompression
 xz -dc collection.tar.xz | tar -xf -
 ```
 
-With only the output argument, GXZ reads stdin. An explicit `-` can stand for one input or for the
-output. FASTA on stdin becomes one archive member named `stdin.fa`. Set `--name` to change this
-filename. List input is read in full before compression.
+**Stdin, stdout, and soft batching:**
+Omit inputs (or pass `-`) to read `stdin`; pass `-` as the output for `stdout`. A FASTA stream on `stdin` becomes `stdin.fa` (override with `--name`). Use `--batch-size` (in decimal MB, or with `K`/`M`/`G`) to split a large collection into standalone numbered archives (`out__0001.tar.xz`, …) closing on genome boundaries:
 
 ```bash
 gxz phylo --name sample.fa sample.tar.xz < sample.fa
-gxz phylo -l collection.tar.xz < genomes.list
 gxz phylo -l genomes.list - | xz -dc | tar -tf -
-gxz phylo -l - < genomes.list > copy.tar.xz
+gxz phylo --fast --batch-size 100 -d batch -l genomes.list out.tar.xz
 ```
 
-Use `-f` or `--force` to replace an existing Phylo archive. GXZ refuses to replace an input even with
-`-f`. Shell redirection with `>` opens the destination before GXZ runs, so use a named output for this
-protection. With `--batch-size`, supply a file prefix. Each numbered archive is checked separately.
+**Format and safety:**
+* Writes deterministic POSIX `ustar` archives with members named `<dir>/<basename>` (trailing `.gz` stripped; duplicate member paths rejected before writing).
+* Joins wrapped FASTA sequences onto one uppercase line per record, preserves header text and case, removes blank lines and CR, and keeps all other non-whitespace symbols.
+* Refuses to overwrite an existing archive unless `-f` / `--force` is given; never overwrites an input file and publishes outputs atomically so failed runs leave no partial file.
 
-```bash
-gxz phylo --fast --batch-size 100 -d batch -l genomes.list out.tar.xz   # out__0001.tar.xz, ... of about 100 MB
+**Key options (`gxz phylo -h`):** `--fast`, `--small`, `-T`/`--threads=N` (`0` = half of logical cores; use with `--fast`), `-l`/`--list`, `-d`/`--dir=DIR`, `--batch-size=SIZE`, `--name=NAME`, `-f`/`--force`, `--stock`, `-v`/`--verbose`.
+
+
+## 4. Masked superstrings (gxz bms)
+
+```text
+gxz bms [options] <superstring> <mask> <output.bms>
 ```
 
-Members use the input basename with a trailing `.gz` removed and an optional directory prefix (`-d`).
-GXZ writes a deterministic ustar archive with one uppercase sequence line per FASTA record. It preserves
-header case, removes blank lines and CR, and keeps all other characters.
-
-## `gxz bms`
+Compresses and packages the components of a BiGreedy Masked Superstring (BMS) *k*-mer archive written by [KmerCamel](https://github.com/masked-superstrings/kmercamel) (`kmercamel bms` or `kmercamel ms2mssep`):
 
 ```bash
-kmercamel bms -k 31 -A -o x unitigs.fa                    # writes x.superstr, x.mask, x.joins, x.abundances
+kmercamel bms -k 31 -A -o x unitigs.fa
 gxz bms --fast -j x.joins -a x.abundances x.superstr x.mask x.bms
+
+# Standard decompression
 tar -xf x.bms && xz -d x.superstr.xz && bzip2 -d x.mask.bz2 x.joins.bz2 x.abundances.bz2
 ```
 
-The superstring is coded by the GXZ encoder as `.xz`; mask, joins and abundances are the streams of `bzip2 -9`
-(written in-process by the unmodified libbz2, in parallel with `-T<N>`). The superstring is stored in upper case
-(with a separate mask, case carries no information); mask, joins and abundances are kept byte for byte. Before
-writing, `gxz bms` checks that mask and joins are digits `0` and `1`, one per position of the superstring (a
-final line feed is optional and not counted), and that there are as many abundances as unitigs. `-T<N>` with
-N > 1 is available with `--fast`. [KmerCamel](https://github.com/masked-superstrings/kmercamel) writes the
-components.
+* **`<superstring>`** → `<file>.xz` via the GXZ superstring encoder (stored in uppercase).
+* **`<mask>`**, optional **`-j`/`--joins=FILE`**, and optional **`-a`/`--abundances=FILE`** → `<file>.bz2` via unmodified `libbz2` level 9 (byte-identical to `bzip2 -9`, preserved byte for byte).
+* Before writing, `gxz bms` checks that mask and joins are `0`/`1` digits matching the superstring length (optional trailing newline ignored) and that the abundance count matches the unitig count.
+* Multithreading (`-T<N>`) is supported with `--fast` (running both the superstring encoder and `libbz2` members in parallel). `-d`/`--dir` sets an optional member directory prefix. Run `gxz bms -h` for all options.
 
-## Does nucleotide case matter?
 
-**Uppercase and lowercase letters represent the same nucleotide in both modes.** Both modes store every
-nucleotide in order, in uppercase. The original capitalization of the sequence is lost.
+## 5. Raw byte streams (gxz raw)
 
-| Input | Sequence supplied | Sequence recovered | What happens to case |
-|---|---|---|---|
-| `gxz phylo` FASTA | `aCgT` | `ACGT` | GXZ uppercases sequence lines and preserves header case. |
-| `gxz bms` superstring | `aCgT` | `ACGT` | GXZ uppercases only the superstring. The separate 0/1 mask is byte-exact. |
-
-Keep the original FASTA if you need lowercase annotations such as soft masking. A masked superstring that
-encodes membership in letter case must be split first with `kmercamel ms2mssep`; changing case before splitting
-destroys the mask. For example, `ACgt` splits into superstring `ACGT` and mask `1100`:
-
-```bash
-printf '>example\nACgt\n' > example.msfa
-kmercamel ms2mssep -s example.superstr -m example.mask example.msfa
-gxz bms example.superstr example.mask example.bms
-tar -xOf example.bms example.superstr.xz | xz -dc     # ACGT
-tar -xOf example.bms example.mask.bz2 | bzip2 -dc     # 1100
+```text
+gxz raw [--phylo | --superstring] [options] [INPUT] OUTPUT
 ```
 
-## `gxz raw`
-
-`gxz raw [--phylo | --superstring] [options] [INPUT] OUTPUT`
-
-Use `gxz raw` to compress an existing tar archive or pipe bytes directly into GXZ. Stock `xz -dc` recovers
-the exact input, including letter case, line breaks and binary data. GXZ adds no tar headers and leaves
-gzip input compressed.
-
-The default `--phylo` policy looks for matches typical of ordered genome collections. Choose
-`--superstring` for a standalone superstring. Both policies preserve every byte. Use `gxz bms` to
-package a superstring with its mask and other components.
+Compresses a single file or pipe into a standard `.xz` stream **byte for byte** — no FASTA normalization, case conversion, gzip decoding, or tar framing. Choose `--phylo` (default) for ordered genome streams or `--superstring` for standalone superstrings.
 
 ```bash
 gxz raw genomes.tar genomes.tar.xz
 gxz raw --superstring sample.superstr sample.superstr.xz
 xz -dc sample.superstr.xz | cmp - sample.superstr
+tar -cf - genomes/ | gxz raw --fast collection.tar.xz
 ```
 
-As with `gxz phylo`, the last argument is the output. Omit the input or use `-` to read stdin.
-Use `-` as the output to write stdout. For a named output, `-f` or `--force` permits replacing an
-existing file while protecting the input.
+As in `gxz phylo`, the last argument is the output, `-` stands for `stdin` or `stdout`, and `-f` allows replacing an existing output while protecting the input. With `--superstring`, multiple threads require `--fast`. Run `gxz raw -h` for all options.
+
+
+## 6. Extending GXZ to your own genomic data
+
+If you have another genomic format where `xz` compresses well but encodes too slowly, GXZ is structured so you can specialize a new data mode without touching LZMA2 range coding, `.xz` framing, or decoders:
+
+```text
+inputs ──► input adapter ──► bytes ──► shared LZMA2 encoder core ──► standard .xz
+           (mode-specific)                ▲
+                               domain policy (gxz_tune.c)
+```
+
+* **How it fits together:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) documents the three-layer split, buffer/dictionary contracts, and invariants.
+* **Step-by-step recipe:** [`docs/recipes/add-mode.md`](docs/recipes/add-mode.md) walks through adding a mode from scratch using `gxz bms` as the worked example (registering a mode, writing an input adapter, tuning policy rows, and verifying with stock tools).
+* **Inspecting and tuning:** test existing policies directly on your data with `gxz raw`, inspect where `.xz` bits go with `./lzstat` and copy distances with `./kcov` (`tools/`), explore settings with `--tune=NAME=VALUE` (`gxz --help=tune`), and print an exact reproducible config line with `--show-settings[=json]`. (Custom `--tune` runs are outside preset size targets.)
+* **Rules and tests:** [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the hard invariants, `ctest` suites, and benchmarking protocol.
+
+
+## 7. FAQ
+
+<a id="does-nucleotide-case-matter"></a>
+**Does nucleotide case matter?**
+In `gxz phylo` and `gxz bms`, uppercase and lowercase bases are treated identically and stored in uppercase; original sequence capitalization is lost.
+
+| Command | Input | Recovered | Case behavior |
+|---|---|---|---|
+| `gxz phylo` | `aCgT` | `ACGT` | Sequence lines uppercased and unwrapped; FASTA header case preserved. |
+| `gxz bms` | `aCgT` | `ACGT` | Superstring uppercased; separate `0`/`1` mask, joins, and abundances byte-exact. |
+| `gxz raw` | `aCgT` | `aCgT` | Every input byte preserved verbatim. |
+
+Keep the original FASTA (or use `gxz raw`) if you need lowercase soft-masking. For case-encoded masked superstrings (e.g., `.msfa`), split with `kmercamel ms2mssep` *before* changing case so the mask is not lost:
 
 ```bash
-tar -cf - genomes/ | gxz raw --fast collection.tar.xz
-gxz raw --phylo genomes.tar - | xz -dc | tar -tf -
-gxz raw - < sample.fa | xz -dc | cmp - sample.fa
+printf '>example\nACgt\n' > example.msfa
+kmercamel ms2mssep -s example.superstr -m example.mask example.msfa
+gxz bms example.superstr example.mask example.bms
+tar -xOf example.bms example.superstr.xz | xz -dc   # ACGT
+tar -xOf example.bms example.mask.bz2 | bzip2 -dc   # 1100
 ```
 
-Raw mode accepts one input stream. Use `--fast` for multiple threads with `--superstring`.
-Run `gxz raw --help` for all options.
+**Why is GXZ's `-T` different from stock `xz -T`?**
+Stock `xz -T` splits the stream into independent blocks with fresh dictionaries, losing matches across neighboring genomes. GXZ writes one `.xz` Stream and one Block with a single continuous dictionary across threads. `-T1` spawns no extra threads; `-T0` uses half of the host's logical cores.
 
-## Guarantees
+**How much memory does GXZ use?**
+At `-T1`: roughly 0.5 GB for `--fast` and under 1 GB for the default preset (64 MiB dictionary, matching `xz -9` decoder RAM). `--small` retains up to 1500 MiB of history (scaled down automatically for smaller inputs and machines) and requires correspondingly more memory to decompress.
 
-- One `.xz` Stream with one Block and one dictionary; decodes with unmodified `xz`.
-- An output is never one of the inputs; a failed run leaves an existing archive untouched and no partial file.
-- `-T1` uses one thread; `-T<N>` at most N.
-- Memory at `-T1`: about 0.5 GB (`--fast`), below 1 GB (default); `--small` keeps up to 1500 MiB of history
-  (less for small inputs and small machines) and needs correspondingly more, as does decompression of its
-  archives (like the reference `xz` command above).
+**Why did `gxz` run a different program?**
+Some distributions ship an unrelated Go utility also named `gxz`. Check `gxz --version`, or invoke this binary by path (e.g., `./gxz`).
 
-## Expert settings
+**How was GXZ developed?**
+GXZ grew out of the [phylogenetic compression](https://brinda.eu/mof) project and was developed with AI coding agents (Claude, with reviews by other models) under human supervision. The commit history records the provenance of each adopted idea.
 
-The three presets are complete configurations; nothing else is needed. For experiments, `gxz --help=tune` lists
-the settings that `--tune=NAME=VALUE` overrides, and `gxz <command> [preset] --show-settings` prints the
-configuration in use with a line that reproduces it. A run with overrides is outside the size target of its
-preset.
 
-## More
+## 8. Related papers and software
 
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (how it is built), [`CONTRIBUTING.md`](CONTRIBUTING.md)
-(invariants, tests, measuring), [`docs/recipes/add-mode.md`](docs/recipes/add-mode.md) (adding a data mode),
-`tools/` (`lzstat`: where the bits of an `.xz` stream go; `kcov`: where the sequence of a genome list could be
-copied from).
+* **Phylogenetic compression:** K. Břinda et al., *Efficient and robust search of microbial genomes via phylogenetic compression*, *Nature Methods* 22, 692–697 (2025) — [paper](https://www.nature.com/articles/s41592-025-02625-2), [website](https://brinda.eu/mof), [MiniPhy](https://github.com/karel-brinda/miniphy), [Phylign](https://github.com/karel-brinda/phylign), [Attotree](https://github.com/karel-brinda/attotree).
+* **Masked superstrings:** O. Sladký, P. Veselý, and K. Břinda, *Masked superstrings as a unified framework for textual k-mer set representations*, *bioRxiv* (2023) — [preprint](https://doi.org/10.1101/2023.02.01.526717), [KmerCamel](https://github.com/masked-superstrings/kmercamel).
 
-GXZ was developed with AI coding agents (Claude, with reviews by other models) under human supervision. The
-commit history records the source of each adopted idea.
 
-## License
+## 9. Issues
 
-[MIT](LICENSE). GXZ links liblzma (0BSD), zlib (zlib license) and libbz2 (BSD-style bzip2 license).
+Please use [GitHub issues](https://github.com/karel-brinda/gxz/issues).
+
+
+## 10. Changelog
+
+See [`CHANGELOG.md`](CHANGELOG.md) and [Releases](https://github.com/karel-brinda/gxz/releases).
+
+
+## 11. License
+
+[MIT](LICENSE). GXZ links `liblzma` (0BSD), `zlib` (zlib license), and `libbz2` (BSD-style bzip2 license).
+
+
+## 12. Contact
+
+* [Karel Brinda](https://brinda.eu) \<karel.brinda@inria.fr\>
