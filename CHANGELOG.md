@@ -1,0 +1,27 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+First standalone release of GXZ, previously developed as `src/gxz/` of an XZ Utils tree
+([karel-brinda/xz](https://github.com/karel-brinda/xz), branch `stage2-claude-fable-5.2-high`, `f513376b`; the
+history of `src/gxz/` is kept here).
+
+- `gxz phylo`: phylogenetically ordered bacterial genome collections → MiniPhy-style `.tar.xz`; presets
+  `--fast`, default and `--small`; continuous-dictionary threads (`-T<N>`) with `--fast`; soft batching
+  (`--batch-size`).
+- `gxz bms`: components of a BiGreedy Masked Superstring archive → `.bms` (superstring as `.xz`, mask, joins and
+  abundances as `bzip2 -9` streams); the three presets; `-T<N>` with `--fast`.
+- Standalone CMake build against the system liblzma, zlib and libbz2; `gxz --version`; CTest edge suites; CI on
+  Linux (x86-64, arm64) and macOS (arm64).
+
+Validation of the size targets (development benchmark suite: seven batches of the 661k collection, Zenodo
+4602622, and real BMS datasets):
+
+| Mode | Preset | State |
+|---|---|---|
+| Phylo | `--fast` (`-T1`, `-T4`, `-T8`) | within target on 7/7 collections |
+| Phylo | default | within target on 7/7 collections |
+| Phylo | `--small` | within target on the one collection with a reference (`mpneumo`); the references of the other six need a host with more memory |
+| BMS | `--fast`, default, `--small` | within target on the five core datasets; `--fast` also on all 16 superstrings of the corpus |
+
+Timings for publication (quiet host, three repetitions) are still to be taken.

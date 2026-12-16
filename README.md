@@ -1,5 +1,7 @@
 # GXZ — genomic XZ
 
+[![CI](https://github.com/karel-brinda/gxz/actions/workflows/ci.yml/badge.svg)](https://github.com/karel-brinda/gxz/actions/workflows/ci.yml)
+
 `gxz` compresses genomic data into ordinary `.xz` streams, much faster than `xz` at close to the same size, with
 encoders specialized for one kind of data each. Everything it writes is read by unmodified `xz`, `tar` and
 `bzip2`; there is no GXZ decompressor.
@@ -10,7 +12,7 @@ encoders specialized for one kind of data each. Everything it writes is read by 
 | `gxz bms` | components of a BiGreedy Masked Superstring (BMS) archive of a k-mer set | `.bms`: tar of `.xz` and `.bz2` members |
 
 Presets, the same for both commands. Each size target applies to every dataset separately and is measured
-against stock `xz` on the same bytes; the release notes state on which data each target has been validated.
+against stock `xz` on the same bytes; [`CHANGELOG.md`](CHANGELOG.md) states on which data each target has been validated.
 
 | Preset | Size target | Goal |
 |---|---|---|
