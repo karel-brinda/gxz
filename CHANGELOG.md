@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-16)
 
 First standalone release of GXZ, previously developed as `src/gxz/` of an XZ Utils tree
 ([karel-brinda/xz](https://github.com/karel-brinda/xz), branch `stage2-claude-fable-5.2-high`, `f513376b`; the

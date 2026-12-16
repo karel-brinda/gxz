@@ -4,6 +4,7 @@ Fast, domain-specialized [XZ](https://tukaani.org/xz/) compression for genomic d
 
 [![Project Info](https://img.shields.io/badge/Project-Info-blue)](https://brinda.eu/mof)
 [![CI](https://github.com/karel-brinda/gxz/actions/workflows/ci.yml/badge.svg)](https://github.com/karel-brinda/gxz/actions/workflows/ci.yml)
+[![GitHub release](https://img.shields.io/github/v/release/karel-brinda/gxz)](https://github.com/karel-brinda/gxz/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 <h2>Contents</h2>
@@ -28,7 +29,7 @@ Fast, domain-specialized [XZ](https://tukaani.org/xz/) compression for genomic d
 
 ## 1. Overview
 
-Stock `xz -9` achieves strong compression on structured genomic data, but it is tuned for arbitrary byte streams: it runs slowly on gigabytes of DNA, and stock `xz -T` splits streams into independent blocks that reset the dictionary and lose cross-genome matches. GXZ keeps the standard `.xz` format and replaces the encoder with genomic match-finding and continuous-dictionary multithreading.
+Standard `xz -9` achieves strong compression on structured genomic data, but it is tuned for arbitrary byte streams: it runs slowly on gigabytes of DNA, and `xz -T` splits streams into independent blocks that reset the dictionary and lose cross-genome matches. GXZ keeps the standard `.xz` format and replaces the encoder with genomic match-finding and continuous-dictionary multithreading.
 
 | Command | Input | Output |
 |---|---|---|
@@ -57,7 +58,10 @@ Requirements (Linux x86-64/arm64, macOS arm64): a C11 compiler, CMake ≥ 3.16, 
 #   Fedora:        sudo dnf install gcc cmake pkgconf-pkg-config xz-devel zlib-devel bzip2-devel
 #   macOS:         brew install cmake xz pkgconf   (zlib and libbz2 come with macOS)
 
-git clone https://github.com/karel-brinda/gxz && cd gxz
+# Latest release (v0.1.0):
+curl -L https://github.com/karel-brinda/gxz/archive/refs/tags/v0.1.0.tar.gz | tar -xz && cd gxz-0.1.0
+#   or the development version:  git clone https://github.com/karel-brinda/gxz && cd gxz
+
 cmake .
 make -j 4                               # builds ./gxz (and diagnostic tools ./lzstat, ./kcov)
 ctest --output-on-failure               # optional (needs python3, xz, bzip2, tar)
@@ -117,6 +121,9 @@ gxz bms [options] <superstring> <mask> <output.bms>
 
 Compresses and packages the components of a BiGreedy Masked Superstring (BMS) *k*-mer archive written by [KmerCamel](https://github.com/masked-superstrings/kmercamel) (`kmercamel bms` or `kmercamel ms2mssep`):
 
+> [!NOTE]
+> `kmercamel bms` currently requires the [`dev` branch](https://github.com/masked-superstrings/kmercamel/tree/dev) of KmerCamel; it is not yet in `main` or in a release.
+
 ```bash
 kmercamel bms -k 31 -A -o x unitigs.fa
 gxz bms --fast -j x.joins -a x.abundances x.superstr x.mask x.bms
@@ -160,7 +167,7 @@ inputs ──► input adapter ──► bytes ──► shared LZMA2 encoder co
 ```
 
 * **How it fits together:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) documents the three-layer split, buffer/dictionary contracts, and invariants.
-* **Step-by-step recipe:** [`docs/recipes/add-mode.md`](docs/recipes/add-mode.md) walks through adding a mode from scratch using `gxz bms` as the worked example (registering a mode, writing an input adapter, tuning policy rows, and verifying with stock tools).
+* **Step-by-step recipe:** [`docs/recipes/add-mode.md`](docs/recipes/add-mode.md) walks through adding a mode from scratch using `gxz bms` as the worked example (registering a mode, writing an input adapter, tuning policy rows, and verifying with standard tools).
 * **Inspecting and tuning:** test existing policies directly on your data with `gxz raw`, inspect where `.xz` bits go with `./lzstat` and copy distances with `./kcov` (`tools/`), explore settings with `--tune=NAME=VALUE` (`gxz --help=tune`), and print an exact reproducible config line with `--show-settings[=json]`. (Custom `--tune` runs are outside preset size targets.)
 * **Rules and tests:** [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the hard invariants, `ctest` suites, and benchmarking protocol.
 
@@ -187,8 +194,8 @@ tar -xOf example.bms example.superstr.xz | xz -dc   # ACGT
 tar -xOf example.bms example.mask.bz2 | bzip2 -dc   # 1100
 ```
 
-**Why is GXZ's `-T` different from stock `xz -T`?**
-Stock `xz -T` splits the stream into independent blocks with fresh dictionaries, losing matches across neighboring genomes. GXZ writes one `.xz` Stream and one Block with a single continuous dictionary across threads. `-T1` spawns no extra threads; `-T0` uses half of the host's logical cores.
+**Why is GXZ's `-T` different from `xz -T`?**
+Standard `xz -T` splits the stream into independent blocks with fresh dictionaries, losing matches across neighboring genomes. GXZ writes one `.xz` Stream and one Block with a single continuous dictionary across threads. `-T1` spawns no extra threads; `-T0` uses half of the host's logical cores.
 
 **How much memory does GXZ use?**
 At `-T1`: roughly 0.5 GB for `--fast` and under 1 GB for the default preset (64 MiB dictionary, matching `xz -9` decoder RAM). `--small` retains up to 1500 MiB of history (scaled down automatically for smaller inputs and machines) and requires correspondingly more memory to decompress.

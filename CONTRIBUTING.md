@@ -79,6 +79,14 @@ in the commit message. To check a Phylo archive against its input, compare the S
 - SIMD needs a guarded scalar fallback.
 - A rejected experiment is removed from the code, not left behind a switch.
 
+## Releasing
+
+1. Set the version in `CMakeLists.txt` (`project(gxz VERSION X.Y.Z)`; `gxz --version` takes it from there).
+2. Date its section in `CHANGELOG.md` (`## X.Y.Z (YYYY-MM-DD)`).
+3. Update the tarball URL and directory of the release in `README.md` (section Installation).
+4. Commit, tag `vX.Y.Z` (annotated), push `main` and the tag, and create the GitHub release with the
+   `CHANGELOG.md` section as notes. Zenodo archives the release; Bioconda's bot opens the recipe update.
+
 ## Licensing and provenance
 
 GXZ is MIT-licensed. Everything linked or vendored must be under a licence compatible with MIT (liblzma 0BSD,
