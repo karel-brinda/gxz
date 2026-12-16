@@ -13,11 +13,11 @@ with `G=./gxz`.
 2. Get real data and stock references first (steps 4–5), then run the existing policies on them:
 
    ```bash
-   $G phylo --raw --fast superstring.txt out.fast.xz      # generic --fast policy on raw bytes
-   $G phylo --raw superstring.txt out.default.xz          # generic default policy
+   $G raw --phylo --fast superstring.txt out.fast.xz      # generic --fast policy on raw bytes
+   $G raw --phylo superstring.txt out.default.xz          # generic default policy
    ```
 
-   `--raw` codes one file as one `.xz` stream, without FASTA or tar handling. For BMS this showed +12.4% and
+   `gxz raw` codes one file as one `.xz` stream, without FASTA or tar handling. For BMS this showed +12.4% and
    +1.3% over `xz -9` on the development superstring (caps: +10% and +1%), i.e. how much policy was missing.
 3. Look at what stock `xz` does on the data: `./lzstat file.xz` (bits by symbol class, match lengths,
    distance slots; `LZSTAT_HIST=1` for histograms; `lzstat file from to` dumps a byte range). The BMS policy
@@ -26,7 +26,7 @@ with `G=./gxz`.
 ## 1. Register the mode
 
 - `gxz.h`: add a value to `enum gxz_data`.
-- `gxz.c`: recognize the command name as the first argument (next to `phylo` and `bms`), add its usage text in
+- `gxz.c`: recognize the command name as the first argument (next to `phylo`, `bms` and `raw`), add its usage text in
   `usage()`, parse its own options, and call the adapter. Reject what the mode does not support explicitly.
 
 ## 2. Write the input adapter (`gxz_<mode>.c`, added to the `gxz` target in `CMakeLists.txt`)

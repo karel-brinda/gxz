@@ -105,8 +105,8 @@ def blocks(path):
     return s, b
 
 
-def run(args):
-    return subprocess.run([GXZ] + args, capture_output=True)
+def run(args, data=b""):
+    return subprocess.run([GXZ] + args, input=data, capture_output=True)
 
 
 def write(name, data):
@@ -197,25 +197,25 @@ def main():
             # FOFN, with and without -d
             for prefix in ("", "my_dir__01"):
                 out = os.path.join(WORK, "o.tar.xz")
-                args = mode + ["-T", str(t)] + (["-d", prefix + "/"] if prefix else []) + [listfile, out]
+                args = mode + ["-T", str(t)] + (["-d", prefix + "/"] if prefix else []) + ["-fl", listfile, out]
                 r = run(args)
                 check(r.returncode == 0, f"{tagm} list prefix='{prefix}': exit {r.returncode} {r.stderr[-200:]}")
                 if r.returncode == 0:
                     check(xz_dc(out) == expect(inputs, prefix), f"{tagm} list prefix='{prefix}': content")
                     check(blocks(out) == ("1", "1"), f"{tagm} list prefix='{prefix}': streams/blocks")
-            # -o with positional genomes; --threads= and --dir= spellings
+            # Positional genomes; --threads= and --dir= spellings
             out = os.path.join(WORK, "o2.tar.xz")
-            r = run(mode + ["--threads=%d" % t, "--dir=px", "-o", out] + inputs[:5])
-            check(r.returncode == 0 and xz_dc(out) == expect(inputs[:5], "px"), f"{tagm} -o positional")
-            # -i single genome (tiny list: 1 genome under -T<N>)
+            r = run(mode + ["--threads=%d" % t, "--dir=px", "-f"] + inputs[:5] + [out])
+            check(r.returncode == 0 and xz_dc(out) == expect(inputs[:5], "px"), f"{tagm} positional")
+            # Single genome (tiny list: 1 genome under -T<N>)
             for p in (inputs[0], inputs[5], inputs[8]):
-                r = run(mode + ["-T%d" % t, "-i", p, out])
-                check(r.returncode == 0 and xz_dc(out) == expect([p], ""), f"{tagm} -i {os.path.basename(p)}")
+                r = run(mode + ["-T%d" % t, "--force", p, out])
+                check(r.returncode == 0 and xz_dc(out) == expect([p], ""), f"{tagm} single {os.path.basename(p)}")
             # two genomes (fewer than N)
-            r = run(mode + ["-T%d" % t, "-o", out, inputs[8], inputs[9]])
+            r = run(mode + ["-T%d" % t, "-f", inputs[8], inputs[9], out])
             check(r.returncode == 0 and xz_dc(out) == expect(inputs[8:10], ""), f"{tagm} two genomes")
             # stdout
-            r = run(mode + ["-T%d" % t, "-d", "s", listfile, "-"])
+            r = run(mode + ["-T%d" % t, "-d", "s", "-l", listfile, "-"])
             got = subprocess.run([XZ, "-dc"], input=r.stdout, capture_output=True).stdout
             check(r.returncode == 0 and got == expect(inputs, "s"), f"{tagm} stdout")
 
@@ -224,7 +224,7 @@ def main():
             bdir = os.path.join(WORK, "batch")
             shutil.rmtree(bdir, ignore_errors=True)
             os.makedirs(bdir)
-            r = run(["-T%d" % t, "--batch-size", limit, "-d", "bd", listfile, os.path.join(bdir, "set.tar.xz")])
+            r = run(["-T%d" % t, "--batch-size", limit, "-d", "bd", "-l", listfile, os.path.join(bdir, "set.tar.xz")])
             check(r.returncode == 0, f"-T{t} batch {limit}: exit")
             names = sorted(os.listdir(bdir))
             check(names == ["set__%04d.tar.xz" % (i + 1) for i in range(len(names))] and names,
@@ -249,17 +249,56 @@ def main():
             else:
                 check(len(names) > 1, f"-T{t} batch {limit}: several archives")
 
+    # Identical member order and normalization regardless of input source.
+    out = os.path.join(WORK, "source.tar.xz")
+    first = write("first list", (inputs[2] + "\r\n\n").encode())
+    second = write("second list", (inputs[0] + "\n").encode())
+    ordered = [inputs[2], inputs[0]]
+    paths = "\n".join(ordered).encode()
+    data = b">MiXeD\r\nacg\ntn\n"
+    for label, args, stdin, expected in [
+        ("ordered lists", ["--list", first, second], b"", expect(ordered, "")),
+        ("implicit stdin list", ["-l"], paths, expect(ordered, "")),
+        ("mixed lists", ["-l", first, "-"], inputs[0].encode(), expect(ordered, "")),
+        ("empty list", ["-l"], b"", ustar([])),
+        ("stdin FASTA", [], data, ustar([("stdin.fa", normalize(data))])),
+        ("gzip stdin", ["--name=sample.fa", "-d", "run", "-"], gzip.compress(data),
+         ustar([("run/sample.fa", normalize(data))])),
+        ("mixed inputs", ["-T4", "--fast", "--name", "mid.fa", inputs[2], "-", inputs[0]], data,
+         ustar([(member_name(inputs[2], ""), normalize(raw[inputs[2]])),
+                ("mid.fa", normalize(data)), (member_name(inputs[0], ""), normalize(raw[inputs[0]]))])),
+    ]:
+        r = run(["phylo"] + args + [out], stdin)
+        check(r.returncode == 0 and xz_dc(out) == expected, label)
+        if os.path.exists(out):
+            os.unlink(out)
+    for args, stdin, expected in [(["-"], data, ustar([("stdin.fa", normalize(data))])),
+                                  (["-l", "-"], paths, expect(ordered, ""))]:
+        r = run(["phylo"] + args, stdin)
+        decoded = subprocess.run([XZ, "-dc"], input=r.stdout, capture_output=True)
+        check(r.returncode == decoded.returncode == 0 and decoded.stdout == expected,
+              "stdin to stdout " + str(args))
+
+    for args in [["-i", inputs[0]], ["-o", inputs[0]], ["-", "-"], ["-l", "-", "-"],
+                 ["-l", first, first], ["--name=bad/path"], ["--name=.."], ["--name="],
+                 ["--name=x", inputs[0]], ["-l", "--name=x", first],
+                 ["--name=crlf_mixed.fa", inputs[0], "-"], ["--raw", "-l", first]]:
+        r = run(["phylo"] + args + [out])
+        check(r.returncode != 0 and not os.path.exists(out), "reject " + str(args))
+    check(run(["phylo"]).returncode != 0, "output is required")
+    check(run(["phylo", "--batch-size=1", "-"]).returncode != 0, "no batches on stdout")
+
     # duplicate member names must fail before any output is written
     dup = write("sub/crlf_mixed.fa.gz", gzip.compress(b">x\nAC\n"))
     out = os.path.join(WORK, "dup.tar.xz")
-    r = run(["-o", out, inputs[0], dup])
+    r = run([inputs[0], dup, out])
     check(r.returncode != 0 and not os.path.exists(out), "duplicate member names rejected without output")
-    r = run(["--batch-size", "1", "-o", os.path.join(WORK, "dupb.tar.xz"), inputs[0], dup])
+    r = run(["--batch-size", "1", inputs[0], dup, os.path.join(WORK, "dupb.tar.xz")])
     check(r.returncode != 0 and not os.path.exists(os.path.join(WORK, "dupb__0001.tar.xz")),
           "duplicate member names rejected (batch mode)")
     # missing input: non-zero exit, no truncated archive left
     out = os.path.join(WORK, "missing.tar.xz")
-    r = run(["-o", out, inputs[0], os.path.join(WORK, "does-not-exist.fa")])
+    r = run([inputs[0], os.path.join(WORK, "does-not-exist.fa"), out])
     check(r.returncode != 0 and not os.path.exists(out), "missing input fails without output")
     # gzip: zero padding after the last member is accepted, any other
     # trailing byte (such as the first byte of a cut second member) is not
@@ -273,14 +312,14 @@ def main():
         out = os.path.join(WORK, "tail.tar.xz")
         if os.path.exists(out):
             os.remove(out)
-        r = run(["-o", out, p])
+        r = run([p, out])
         check((r.returncode == 0 and os.path.exists(out)) if ok
               else (r.returncode != 0 and not os.path.exists(out)),
               f"gzip followed by {label}: {'accepted' if ok else 'rejected without output'}")
 
     # full disk extraction with tar -xf
     out = os.path.join(WORK, "disk.tar.xz")
-    r = run(["-T%d" % THREADS[-1], "-d", "ex", listfile, out])
+    r = run(["-T%d" % THREADS[-1], "-d", "ex", "-l", listfile, out])
     xdir = os.path.join(WORK, "extract")
     os.makedirs(xdir)
     subprocess.run(["tar", "-xf", out, "-C", xdir], check=True)

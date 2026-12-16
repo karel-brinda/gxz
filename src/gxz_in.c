@@ -152,6 +152,8 @@ normalize_buf(gxz_buf *g, size_t rawlen)
 void
 gxz_advise_file(const char *path)
 {
+	if (strcmp(path, "-") == 0)
+		return;
 	const int fd = open(path, O_RDONLY);
 	if (fd < 0)
 		return;
@@ -175,7 +177,8 @@ gxz_advise_file(const char *path)
 int
 gxz_load_genome(const char *path, gxz_buf *g)
 {
-	const int fd = open(path, O_RDONLY);
+	const int fd = strcmp(path, "-") == 0
+			? dup(STDIN_FILENO) : open(path, O_RDONLY);
 	if (fd < 0) {
 		fprintf(stderr, "gxz: %s: %s\n", path, strerror(errno));
 		return -1;
@@ -280,12 +283,15 @@ gxz_load_genome(const char *path, gxz_buf *g)
 
 
 char *
-gxz_member_name(const char *path, const char *dir)
+gxz_member_name(const char *path, const char *dir, const char *stdin_name)
 {
 	const char *base = strrchr(path, '/');
 	base = base ? base + 1 : path;
+	const bool from_stdin = stdin_name != NULL && strcmp(path, "-") == 0;
+	if (from_stdin)
+		base = stdin_name;
 	size_t blen = strlen(base);
-	if (blen > 3 && memcmp(base + blen - 3, ".gz", 3) == 0)
+	if (!from_stdin && blen > 3 && memcmp(base + blen - 3, ".gz", 3) == 0)
 		blen -= 3;
 
 	size_t dlen = dir ? strlen(dir) : 0;

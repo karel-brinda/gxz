@@ -118,8 +118,7 @@ gxz_stock_open(FILE *out, const gxz_opts *opts)
 	}
 	const lzma_stream init = LZMA_STREAM_INIT;
 	s->strm = init;
-	if (lzma_easy_encoder(&s->strm, (uint32_t)opts->level,
-			LZMA_CHECK_CRC64) != LZMA_OK) {
+	if (lzma_easy_encoder(&s->strm, 9, LZMA_CHECK_CRC64) != LZMA_OK) {
 		free(s->obuf);
 		free(s);
 		return NULL;

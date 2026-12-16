@@ -652,14 +652,19 @@ void
 gxz_settings_print(FILE *f, const gxz_opts *o, const gxz_settings *s,
 		bool json)
 {
-	const char *cmd = o->data == GXZ_DATA_MS ? "bms" : "phylo";
+	const bool ms = o->data == GXZ_DATA_MS;
+	const char *cmd = o->raw ? "raw" : ms ? "bms" : "phylo";
+	const char *policy = ms ? "superstring" : "phylo";
 	const int threads = o->pool_threads > 0 ? o->pool_threads : o->threads;
 	char val[32];
 	const unsigned long long lim = (unsigned long long)(s->hist_limit >> 20);
 	if (json) {
-		fprintf(f, "{\n \"gxz\": \"%s\",\n \"command\": \"%s\",\n"
-			" \"preset\": \"%s\",\n \"threads\": %d,\n"
-			" \"custom\": %s,\n \"settings\": [\n", GXZ_VERSION, cmd,
+		fprintf(f, "{\n \"gxz\": \"%s\",\n \"command\": \"%s\",\n",
+				GXZ_VERSION, cmd);
+		if (o->raw)
+			fprintf(f, " \"policy\": \"%s\",\n", policy);
+		fprintf(f, " \"preset\": \"%s\",\n \"threads\": %d,\n"
+			" \"custom\": %s,\n \"settings\": [\n",
 			preset_name(o), threads, s->custom ? "true" : "false");
 		for (size_t j = 0; j < N_NAMED; ++j) {
 			const unsigned i = tune_named[j].idx;
@@ -698,8 +703,9 @@ gxz_settings_print(FILE *f, const gxz_opts *o, const gxz_settings *s,
 		fputs("\"\n}\n", f);
 		return;
 	}
-	fprintf(f, "gxz %s settings: %s, preset %s%s, -T%d\n\n", GXZ_VERSION,
-			cmd, preset_name(o), s->custom ? " (custom)" : "", threads);
+	fprintf(f, "gxz %s settings: %s%s%s, preset %s%s, -T%d\n\n", GXZ_VERSION,
+			cmd, o->raw ? " --" : "", o->raw ? policy : "",
+			preset_name(o), s->custom ? " (custom)" : "", threads);
 	fprintf(f, "%-14s %-9s %-10s %-8s %s\n", "setting", "value", "unit",
 			"source", "index");
 	for (size_t j = 0; j < N_NAMED; ++j) {
@@ -737,7 +743,7 @@ void
 gxz_tune_help(FILE *f)
 {
 	fputs(
-"Expert settings of gxz (both commands). The presets --fast, default and\n"
+"Expert settings of gxz (all commands). The presets --fast, default and\n"
 "--small are complete configurations; nothing here is needed for normal\n"
 "use, and a run with overrides is no longer covered by the size target of\n"
 "its preset.\n"

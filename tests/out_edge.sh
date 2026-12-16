@@ -2,7 +2,7 @@
 # Output safety of gxz (gxz_out.c): an output that is one of the inputs
 # (the same path, the path spelled with ./, a symbolic link, a hard link)
 # must be refused with every input unchanged, for `gxz phylo` (genome
-# files, the list, batch destinations), `gxz bms` and `--raw`; a failed
+# files, the list, batch destinations), `gxz bms` and `gxz raw`; a failed
 # run must leave an existing archive as it was and no temporary file.
 # Usage (from the repository root): out_edge.sh [<gxz>]
 # Prints one line per case and "N/N passed"; exits 1 if any case failed.
@@ -53,30 +53,37 @@ good() { # good <label> <output> <gxz args...>: must succeed and leave no tempor
 
 for preset in --fast ""; do
 	mk
-	bad "phylo $preset: output is a genome" phylo $preset w/list.txt w/a.fa
-	bad "phylo $preset: output is a genome, ./ spelling" phylo $preset w/list.txt ./w/../w/b.fa
-	bad "phylo $preset: output is the list" phylo $preset w/list.txt w/list.txt
-	bad "phylo $preset: -o is an input" phylo $preset -o w/a.fa w/a.fa w/b.fa
-	bad "phylo $preset: -i with the output being that input" phylo $preset -i w/a.fa -i w/b.fa ./w/b.fa
-	ln -s a.fa w/sym.out; bad "phylo $preset: output is a symbolic link to a genome" phylo $preset w/list.txt w/sym.out; rm w/sym.out
-	ln w/b.fa w/hard.out; bad "phylo $preset: output is a hard link to a genome" phylo $preset w/list.txt w/hard.out; rm w/hard.out
-	ln w/list.txt w/hard.out; bad "phylo $preset: output is a hard link to the list" phylo $preset w/list.txt w/hard.out; rm w/hard.out
+	bad "phylo $preset: output is a genome" phylo $preset -fl w/list.txt w/a.fa
+	bad "phylo $preset: output is a genome, ./ spelling" phylo $preset -fl w/list.txt ./w/../w/b.fa
+	bad "phylo $preset: output is the list" phylo $preset -fl w/list.txt w/list.txt
+	bad "phylo $preset: force cannot replace input" phylo $preset -f w/a.fa w/b.fa ./w/b.fa
+	bad "phylo $preset: omitted output" phylo $preset w/a.fa w/b.fa
+	bad "phylo $preset: existing archive" phylo $preset -l w/list.txt w/old.out
+	bad "phylo $preset: redirected FASTA" phylo $preset -f w/a.fa < w/a.fa
+	printf 'w/b.fa\n' > w/second.list
+	printf 'w/a.fa\n' > w/first.list
+	cp w/second.list w/expected
+	bad "phylo $preset: second list as output" phylo $preset -fl w/first.list w/second.list w/second.list
+	cmp -s w/expected w/second.list || exit 1
+	ln -s a.fa w/sym.out; bad "phylo $preset: output is a symbolic link to a genome" phylo $preset -fl w/list.txt w/sym.out; rm w/sym.out
+	ln w/b.fa w/hard.out; bad "phylo $preset: output is a hard link to a genome" phylo $preset -fl w/list.txt w/hard.out; rm w/hard.out
+	ln w/list.txt w/hard.out; bad "phylo $preset: output is a hard link to the list" phylo $preset -fl w/list.txt w/hard.out; rm w/hard.out
 	# Batch destination <prefix>__0001.tar.xz that is an input.
 	ln w/a.fa w/arc__0001.tar.xz
-	bad "phylo $preset: batch destination is a hard link to a genome" phylo $preset --batch-size 1 w/list.txt w/arc.tar.xz
+	bad "phylo $preset: batch destination is a hard link to a genome" phylo $preset -fl --batch-size 1 w/list.txt w/arc.tar.xz
 	rm w/arc__0001.tar.xz
 	# A failing run keeps the archive that was there.
 	printf 'w/a.fa\nw/missing.fa\n' > w/bad.txt
-	bad "phylo $preset: missing genome, existing archive kept" phylo $preset w/bad.txt w/old.out
+	bad "phylo $preset: missing genome, existing archive kept" phylo $preset -fl w/bad.txt w/old.out
 	# ... also behind a symbolic link (the link's target is unrelated to
 	# the inputs and must stay as it was), and with --stock.
 	ln -s old.out w/link.out
-	bad "phylo $preset: missing genome, target of a symbolic link kept" phylo $preset w/bad.txt w/link.out
-	bad "phylo $preset --stock: missing genome, target of a symbolic link kept" phylo $preset --stock -i w/missing.fa w/link.out
+	bad "phylo $preset: missing genome, target of a symbolic link kept" phylo $preset -fl w/bad.txt w/link.out
+	bad "phylo $preset --stock: missing genome, target of a symbolic link kept" phylo $preset --stock -f w/missing.fa w/link.out
 	rm w/bad.txt w/link.out
 	# A destination behind a symbolic link is replaced through the link.
 	printf 'target\n' > w/tgt.out; ln -s tgt.out w/link2.out
-	good "phylo $preset: archive written through a symbolic link" w/tgt.out phylo $preset w/list.txt w/link2.out
+	good "phylo $preset: archive written through a symbolic link" w/tgt.out phylo $preset -fl w/list.txt w/link2.out
 	total=$((total + 1))
 	if [ -L w/link2.out ] && [ "$(head -c 6 w/tgt.out | od -An -tx1 | tr -d ' ')" = fd377a585a00 ]; then
 		pass=$((pass + 1)); echo "ok    phylo $preset: the link stays and its target is the archive"
@@ -84,7 +91,8 @@ for preset in --fast ""; do
 		echo "FAIL  phylo $preset: symbolic link destination"
 	fi
 	rm -f w/tgt.out w/link2.out
-	good "phylo $preset: existing archive replaced" w/new.out phylo $preset w/list.txt w/new.out
+	cp w/old.out w/new.out
+	good "phylo $preset: existing archive replaced" w/new.out phylo $preset -fl w/list.txt w/new.out
 	total=$((total + 1))
 	if "${XZ:-xz}" -t w/new.out 2> /dev/null; then
 		pass=$((pass + 1)); echo "ok    phylo $preset: the new archive is a valid .xz"
@@ -102,23 +110,23 @@ for preset in --fast ""; do
 	bad "bms: failed check, existing archive kept" bms $preset -a w/x.joins w/x.superstr w/x.mask w/old.out
 	good "bms: archive written" w/new.bms bms $preset -j w/x.joins -a w/x.abundances w/x.superstr w/x.mask w/new.bms
 	for e in "" --stock; do
-		bad "bms --raw $e: output is the input" bms $preset --raw $e w/x.superstr w/x.superstr
-		bad "bms --raw $e: output is the input, ./ spelling" bms $preset --raw $e w/x.superstr ./w/x.superstr
-		ln -s x.superstr w/sym.out; bad "bms --raw $e: symbolic link to the input" bms $preset --raw $e w/x.superstr w/sym.out; rm w/sym.out
-		ln w/x.superstr w/hard.out; bad "bms --raw $e: hard link to the input" bms $preset --raw $e w/x.superstr w/hard.out; rm w/hard.out
+		bad "raw --superstring $e: output is the input" raw -f --superstring $preset $e w/x.superstr w/x.superstr
+		bad "raw --superstring $e: output is the input, ./ spelling" raw -f --superstring $preset $e w/x.superstr ./w/x.superstr
+		ln -s x.superstr w/sym.out; bad "raw --superstring $e: symbolic link to the input" raw -f --superstring $preset $e w/x.superstr w/sym.out; rm w/sym.out
+		ln w/x.superstr w/hard.out; bad "raw --superstring $e: hard link to the input" raw -f --superstring $preset $e w/x.superstr w/hard.out; rm w/hard.out
 	done
-	bad "phylo --raw: output is the input" phylo $preset --raw w/a.fa ./w/a.fa
+	bad "raw: output is the input" raw -f $preset w/a.fa ./w/a.fa
 	# Standard input redirected from the output file.
 	total=$((total + 1))
-	if "$g" phylo $preset --raw --stock - w/a.fa < w/a.fa > stdout 2> err; then
-		echo "FAIL  --raw: stdin redirected from the output: accepted"
+	if "$g" raw -f $preset --stock - w/a.fa < w/a.fa > stdout 2> err; then
+		echo "FAIL  raw: stdin redirected from the output: accepted"
 	elif ! unchanged; then
-		echo "FAIL  --raw: stdin redirected from the output: input changed"
+		echo "FAIL  raw: stdin redirected from the output: input changed"
 	else
-		pass=$((pass + 1)); echo "ok    --raw: stdin redirected from the output ($(head -n 1 err | cut -c1-50))"
+		pass=$((pass + 1)); echo "ok    raw: stdin redirected from the output ($(head -n 1 err | cut -c1-50))"
 	fi
 	total=$((total + 1))
-	if "$g" phylo $preset - w/list.txt < w/list.txt > stdout 2> err; then
+	if "$g" phylo $preset -fl - w/list.txt < w/list.txt > stdout 2> err; then
 		echo "FAIL  phylo: list on stdin redirected from the output: accepted"
 	elif ! unchanged; then
 		echo "FAIL  phylo: list on stdin redirected from the output: input changed"
@@ -128,7 +136,7 @@ for preset in --fast ""; do
 	# A replaced archive keeps the permissions of the old one.
 	printf 'private\n' > w/priv.out; chmod 600 w/priv.out
 	total=$((total + 1))
-	if (umask 022; "$g" phylo $preset w/list.txt w/priv.out) 2> err \
+	if (umask 022; "$g" phylo $preset -fl w/list.txt w/priv.out) 2> err \
 			&& [ "$(stat -f%Lp w/priv.out 2>/dev/null || stat -c%a w/priv.out)" = 600 ]; then
 		pass=$((pass + 1)); echo "ok    replaced archive keeps mode 600"
 	else
@@ -137,8 +145,8 @@ for preset in --fast ""; do
 	rm -f w/priv.out
 	# Malformed thread counts are rejected before any output is opened.
 	for th in abc 1junk -1 "" 2.5 99999 +2; do
-		bad "phylo: --threads=$th" phylo $preset --threads="$th" w/list.txt w/old.out
-		bad "phylo: -T '$th'" phylo $preset -T "$th" w/list.txt w/old.out
+		bad "phylo: --threads=$th" phylo $preset -fl --threads="$th" w/list.txt w/old.out
+		bad "phylo: -T '$th'" phylo $preset -fl -T "$th" w/list.txt w/old.out
 		bad "bms: -T '$th'" bms $preset -T "$th" w/x.superstr w/x.mask w/old.out
 	done
 done

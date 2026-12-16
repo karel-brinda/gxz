@@ -40,19 +40,10 @@
 #define MS_IO_CHUNK ((size_t)1 << 22)
 
 
-static double
-ms_now(void)
-{
-	struct timeval tv;
-	gettimeofday(&tv, NULL);
-	return (double)tv.tv_sec + (double)tv.tv_usec * 1e-6;
-}
-
-
 /// Stream a file into an archive instance as a raw .xz Stream.
 static uint64_t
-ms_xz_stream(FILE *in, const char *in_path, FILE *out, const gxz_opts *opts,
-		bool superstring)
+write_xz_stream(FILE *in, const char *in_path, FILE *out, const gxz_opts *opts,
+		bool uppercase)
 {
 	gxz_opts o = *opts;
 	o.raw = true;
@@ -78,7 +69,7 @@ ms_xz_stream(FILE *in, const char *in_path, FILE *out, const gxz_opts *opts,
 		if (r == 0)
 			break;
 		total += r;
-		if (superstring)
+		if (uppercase)
 			gxz_copy_upper(buf, buf, r);
 		if (ar->add_raw(ar, buf, r) != 0)
 			gxz_die("write error");
@@ -92,21 +83,30 @@ ms_xz_stream(FILE *in, const char *in_path, FILE *out, const gxz_opts *opts,
 }
 
 
-
-
 int
-gxz_raw_main(const gxz_opts *opts, const char *in_path, const char *out_path)
+gxz_raw_main(const gxz_opts *opts, const char *in_path,
+		const char *out_path, bool force)
 {
 	FILE *in = strcmp(in_path, "-") == 0 ? stdin : fopen(in_path, "rb");
 	if (in == NULL)
 		gxz_die("%s: %s", in_path, strerror(errno));
 	gxz_input_register(in_path);
-	FILE *out = gxz_out_open(out_path);
-	ms_xz_stream(in, in_path, out, opts, false);
+	FILE *out = gxz_out_open(out_path, force);
+	write_xz_stream(in, in_path, out, opts, false);
 	if (in != stdin)
 		fclose(in);
 	gxz_out_close(out);
 	return 0;
+}
+
+
+#ifdef GXZ_HAVE_BZIP2
+static double
+ms_now(void)
+{
+	struct timeval tv;
+	gettimeofday(&tv, NULL);
+	return (double)tv.tv_sec + (double)tv.tv_usec * 1e-6;
 }
 
 
@@ -271,6 +271,7 @@ static const struct {
 	{ "joins", ".bz2", true },
 	{ "abundances", ".bz2", true },
 };
+#endif
 
 
 int
@@ -309,7 +310,7 @@ gxz_ms_main(const gxz_opts *opts, const char *const paths[4],
 		if (file == NULL)
 			gxz_die("out of memory");
 		snprintf(file, nlen, "%s%s", paths[c], ms_components[c].cext);
-		name[c] = gxz_member_name(file, opts->dir);
+		name[c] = gxz_member_name(file, opts->dir, NULL);
 		free(file);
 		if (strlen(name[c]) > 100)
 			gxz_die("%s: member name longer than 100 bytes",
@@ -361,7 +362,7 @@ gxz_ms_main(const gxz_opts *opts, const char *const paths[4],
 				(unsigned long long)unitigs);
 	}
 
-	FILE *out = gxz_out_open(out_path);
+	FILE *out = gxz_out_open(out_path, true);
 
 	static const uint8_t zeros[1024];
 	uint8_t hdr[4096];
@@ -380,7 +381,7 @@ gxz_ms_main(const gxz_opts *opts, const char *const paths[4],
 		const uint64_t n = ms_components[c].bz2
 				? gxz_bz2_stream(in[c], paths[c], out, opts->threads,
 						&bzblocks)
-				: ms_xz_stream(in[c], paths[c], out, opts,
+				: write_xz_stream(in[c], paths[c], out, opts,
 						c == MS_SUPERSTR);
 		const double t1 = ms_now();
 		if (n != size[c])

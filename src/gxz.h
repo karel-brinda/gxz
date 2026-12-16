@@ -71,8 +71,8 @@ int gxz_load_genome(const char *path, gxz_buf *g);
 void gxz_advise_file(const char *path);
 
 /// Archive member name: [dir/]basename with a trailing ".gz" stripped.
-/// Returns malloc'd string.
-char *gxz_member_name(const char *path, const char *dir);
+/// For FASTA on "-" use stdin_name verbatim. Returns malloc'd string.
+char *gxz_member_name(const char *path, const char *dir, const char *stdin_name);
 
 /// Write the ustar header(s) for a regular file. Returns the number of
 /// bytes written (512, or more when a PAX extended header is required).
@@ -105,7 +105,6 @@ enum gxz_data {
 typedef struct {
 	int threads;
 	int pool_threads; // threads of the engine's pool (calling thread included)
-	int level; // 0..9
 	enum gxz_mode mode;
 	enum gxz_data data;
 	enum gxz_engine engine;
@@ -216,8 +215,8 @@ void gxz_input_register(const char *path);
 
 /// Open an output ("-" = stdout). Dies if the path is the same file as a
 /// registered input (same device and inode). A regular file is written
-/// to a temporary sibling and replaces the destination in gxz_out_close.
-FILE *gxz_out_open(const char *path);
+/// to a temporary sibling. Only replace an existing file if force is set.
+FILE *gxz_out_open(const char *path, bool force);
 
 /// Close an output of gxz_out_open and move it to its destination.
 void gxz_out_close(FILE *f);
@@ -246,9 +245,9 @@ int gxz_ms_main(const gxz_opts *opts, const char *const paths[4],
 uint64_t gxz_bz2_stream(FILE *in, const char *in_path, FILE *out,
 		int threads, uint64_t *blocks);
 
-/// One file of raw bytes -> one .xz Stream (--raw; "-" = stdin/stdout).
+/// One file of raw bytes -> one .xz Stream (gxz raw, "-" = stdin/stdout).
 int gxz_raw_main(const gxz_opts *opts, const char *in_path,
-		const char *out_path);
+		const char *out_path, bool force);
 
 gxz_archive *gxz_stock_open(FILE *out, const gxz_opts *opts);
 gxz_archive *gxz_genome_open(FILE *out, const gxz_opts *opts);

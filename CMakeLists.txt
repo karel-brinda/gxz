@@ -126,6 +126,10 @@ if(BUILD_TESTING)
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/edge_suite.py
                          $<TARGET_FILE:gxz> ${XZ_PROGRAM}
                          ${CMAKE_CURRENT_BINARY_DIR}/edge 1 4)
+        add_test(NAME raw_edge
+                 COMMAND ${Python3_EXECUTABLE} -I
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/raw_edge.py
+                         $<TARGET_FILE:gxz> ${XZ_PROGRAM})
         add_test(NAME output_safety
                  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/out_edge.sh
                             $<TARGET_FILE:gxz>)

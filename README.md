@@ -10,15 +10,20 @@ encoders specialized for one kind of data each. Everything it writes is read by 
 |---|---|---|
 | `gxz phylo` | phylogenetically ordered bacterial genomes (FASTA, optionally gzip) | MiniPhy-style `.tar.xz` |
 | `gxz bms` | components of a BiGreedy Masked Superstring (BMS) archive of a k-mer set | `.bms`: tar of `.xz` and `.bz2` members |
+| `gxz raw` | one file or byte stream, preserved exactly | `.xz` |
 
-Presets, the same for both commands. Each size target applies to every dataset separately and is measured
-against stock `xz` on the same bytes; [`CHANGELOG.md`](CHANGELOG.md) states on which data each target has been validated.
+All three commands accept the same presets. The size targets below apply to the Phylo and BMS benchmarks
+on each dataset separately. See [`CHANGELOG.md`](CHANGELOG.md) for validation results. Compression ratios
+on arbitrary raw input depend on its contents.
 
 | Preset | Size target | Goal |
 |---|---|---|
 | `--fast` | at most 10% above `xz -9 -T1` | highest throughput |
 | *(none)* | at most 1% above `xz -9 -T1` | throughput at the size of `xz -9` |
 | `--small` | at most 1% above `xz -e --lzma2=preset=9,dict=1500MiB,nice=250 -T1` | smallest archive |
+
+Use `--stock` to run the same input processing with liblzma preset 9 for the XZ stream.
+In BMS this applies to the superstring. The bit vectors still use bzip2.
 
 ## Installation
 
@@ -42,19 +47,43 @@ by path.
 
 ## `gxz phylo`
 
+`gxz phylo [options] [INPUT ...] OUTPUT`
+
+The **last argument is the output**. Supply FASTA files (plain or gzip) in the order you want them
+archived. With `-l` or `--list`, each input is a text file containing one genome path per line. GXZ reads
+the lists in order and resolves paths from the current working directory. It never reorders or
+reorients sequences. Omitting the command selects `phylo`.
+
 ```bash
-gxz phylo --fast -d batch genomes.list out.tar.xz        # genomes.list: one FASTA path per line, in order
-gxz phylo        -d batch genomes.list out.tar.xz        # default preset
-gxz phylo --small -d batch genomes.list out.tar.xz
-gxz phylo --fast -T8 -d batch genomes.list out.tar.xz    # 8 threads, still one stream with one dictionary
-gxz phylo --fast --batch-size 100 -d batch genomes.list out.tar.xz   # out__0001.tar.xz, ... of about 100 MB
-xz -dc out.tar.xz | tar -xf -                             # unpack with stock tools
+gxz phylo a.fa b.fa.gz pair.tar.xz
+gxz phylo -l genomes.list collection.tar.xz
+gxz phylo --fast -T8 -d batch -l first.list second.list all.tar.xz
+gxz phylo --small -l genomes.list compact.tar.xz
+xz -dc collection.tar.xz | tar -xf -
 ```
 
-The order of the list is the order in the archive; `gxz` never reorders or reorients sequences. Members are
-`<dir>/<file name>` (`-d`, a trailing `.gz` removed) in a deterministic ustar archive. FASTA is normalized: one
-upper-case sequence line per record, header lines kept as they are, blank lines and CR removed; every other
-character is preserved. `gxz <list> <out.tar.xz>` without a command is `gxz phylo`.
+With only the output argument, GXZ reads stdin. An explicit `-` can stand for one input or for the
+output. FASTA on stdin becomes one archive member named `stdin.fa`. Set `--name` to change this
+filename. List input is read in full before compression.
+
+```bash
+gxz phylo --name sample.fa sample.tar.xz < sample.fa
+gxz phylo -l collection.tar.xz < genomes.list
+gxz phylo -l genomes.list - | xz -dc | tar -tf -
+gxz phylo -l - < genomes.list > copy.tar.xz
+```
+
+Use `-f` or `--force` to replace an existing Phylo archive. GXZ refuses to replace an input even with
+`-f`. Shell redirection with `>` opens the destination before GXZ runs, so use a named output for this
+protection. With `--batch-size`, supply a file prefix. Each numbered archive is checked separately.
+
+```bash
+gxz phylo --fast --batch-size 100 -d batch -l genomes.list out.tar.xz   # out__0001.tar.xz, ... of about 100 MB
+```
+
+Members use the input basename with a trailing `.gz` removed and an optional directory prefix (`-d`).
+GXZ writes a deterministic ustar archive with one uppercase sequence line per FASTA record. It preserves
+header case, removes blank lines and CR, and keeps all other characters.
 
 ## `gxz bms`
 
@@ -94,7 +123,36 @@ tar -xOf example.bms example.superstr.xz | xz -dc     # ACGT
 tar -xOf example.bms example.mask.bz2 | bzip2 -dc     # 1100
 ```
 
-The `--raw` option bypasses both input adapters and preserves every byte.
+## `gxz raw`
+
+`gxz raw [--phylo | --superstring] [options] [INPUT] OUTPUT`
+
+Use `gxz raw` to compress an existing tar archive or pipe bytes directly into GXZ. Stock `xz -dc` recovers
+the exact input, including letter case, line breaks and binary data. GXZ adds no tar headers and leaves
+gzip input compressed.
+
+The default `--phylo` policy looks for matches typical of ordered genome collections. Choose
+`--superstring` for a standalone superstring. Both policies preserve every byte. Use `gxz bms` to
+package a superstring with its mask and other components.
+
+```bash
+gxz raw genomes.tar genomes.tar.xz
+gxz raw --superstring sample.superstr sample.superstr.xz
+xz -dc sample.superstr.xz | cmp - sample.superstr
+```
+
+As with `gxz phylo`, the last argument is the output. Omit the input or use `-` to read stdin.
+Use `-` as the output to write stdout. For a named output, `-f` or `--force` permits replacing an
+existing file while protecting the input.
+
+```bash
+tar -cf - genomes/ | gxz raw --fast collection.tar.xz
+gxz raw --phylo genomes.tar - | xz -dc | tar -tf -
+gxz raw - < sample.fa | xz -dc | cmp - sample.fa
+```
+
+Raw mode accepts one input stream. Use `--fast` for multiple threads with `--superstring`.
+Run `gxz raw --help` for all options.
 
 ## Guarantees
 

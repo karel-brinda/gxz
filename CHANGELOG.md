@@ -9,8 +9,15 @@ history of `src/gxz/` is kept here).
 - `gxz phylo`: phylogenetically ordered bacterial genome collections → MiniPhy-style `.tar.xz`; presets
   `--fast`, default and `--small`; continuous-dictionary threads (`-T<N>`) with `--fast`; soft batching
   (`--batch-size`).
+- **Phylo CLI change for early users.** Put the output last, drop `-i` and `-o`, and add `-l` before
+  genome lists. For example, use `gxz phylo -l genomes.list out.tar.xz`. Without `-l`, GXZ reads each
+  input as FASTA. Omit inputs to read stdin. Use `-` for stdout and `-f` to replace an existing archive.
 - `gxz bms`: components of a BiGreedy Masked Superstring archive → `.bms` (superstring as `.xz`, mask, joins and
   abundances as `bzip2 -9` streams); the three presets; `-T<N>` with `--fast`.
+- `gxz raw [INPUT] OUTPUT` compresses a byte stream exactly. Replace `gxz phylo --raw` with
+  `gxz raw` and `gxz bms --raw` with `gxz raw --superstring`. Use `-` for stdin or stdout.
+- Removed numeric compression levels (`-0` through `-9`). Use `--fast`, the default or `--small`.
+  The `--stock` option always uses liblzma preset 9. Numeric `--tune` settings still work.
 - Expert settings: `gxz --help=tune`, `--tune=NAME=VALUE` for thirteen named settings (the numeric
   `--tune=IDX:VALUE` of development scripts still works), `--show-settings[=json]` with the source of every value
   and a line that reproduces the configuration; one resolver (`src/gxz_tune.c`) decides all encoder settings.

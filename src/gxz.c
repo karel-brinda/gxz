@@ -31,13 +31,14 @@ gxz_die(const char *fmt, ...)
 }
 
 
-static enum gxz_data usage_data;
-static bool usage_general;
+// The command chooses the input adapter. The raw adapter can use either
+// encoder policy, independently of how input bytes are read.
+static enum { CLI_PHYLO, CLI_BMS, CLI_RAW, CLI_GENERAL } command = CLI_PHYLO;
 
 static void
 usage(FILE *f)
 {
-	if (usage_general)
+	if (command == CLI_GENERAL)
 		fputs(
 "Usage: gxz <command> [options] ...\n"
 "\n"
@@ -47,14 +48,34 @@ usage(FILE *f)
 "Commands:\n"
 "  phylo   ordered collection of bacterial genomes -> MiniPhy-style .tar.xz\n"
 "  bms     components of a BMS (BiGreedy Masked Superstring) archive -> .bms\n"
+"  raw     one byte stream -> .xz (Phylo or superstring compression)\n"
 "\n"
-"Both commands accept nucleotides in either case. Phylo uppercases FASTA\n"
-"sequences. BMS stores the superstring in uppercase and the mask exactly.\n"
+"Phylo uppercases FASTA sequences. BMS stores the superstring in uppercase\n"
+"and the mask exactly. Raw preserves every input byte.\n"
 "\n"
 "`gxz <command> -h` prints the options of a command. Without a command,\n"
-"`gxz [options] <genome_list.txt> <output.tar.xz>` is `gxz phylo`.\n"
+"`gxz [options] [INPUT ...] OUTPUT` is `gxz phylo`.\n"
 "`gxz --version` prints the version.\n", f);
-	else if (usage_data == GXZ_DATA_MS)
+	else if (command == CLI_RAW)
+		fputs(
+"Usage: gxz raw [options] [INPUT] OUTPUT\n"
+"\n"
+"Compress one byte stream to .xz. No FASTA processing, case conversion,\n"
+"gzip decoding or tar framing. Decode with xz -dc.\n"
+"With no INPUT, read stdin. Use - as INPUT for stdin or OUTPUT for stdout.\n"
+"\n"
+"      --phylo         use the Phylo encoder policy (default)\n"
+"      --superstring   use the BMS superstring encoder policy\n"
+"      --fast          maximum throughput\n"
+"      --small         smallest archive\n"
+"  -T, --threads=N     compute threads (default 1, 0 = half of the cores)\n"
+"                      --superstring needs --fast for multiple threads\n"
+"  -f, --force         replace an existing output, never the input\n"
+"      --stock         use the unmodified liblzma preset 9 encoder\n"
+"  -v, --verbose       print statistics to stderr\n"
+"  -h, --help          this help\n"
+"      --help=tune     expert settings (--tune, --show-settings)\n", f);
+	else if (command == CLI_BMS)
 		fputs(
 "Usage: gxz bms [options] <superstring> <mask> <output.bms>\n"
 "\n"
@@ -84,16 +105,15 @@ usage(FILE *f)
 "                      0 = half of the cores; N > 1 with --fast only)\n"
 "  -d, --dir=DIR       directory prefix of archive members (--prefix)\n"
 "      --stock         superstring with the unmodified liblzma -9 encoder\n"
-"      --raw           <file> <output.xz> instead: one file of raw bytes\n"
-"                      as one .xz stream (benchmarks of the encoder alone)\n"
 "  -v, --verbose       print sizes and times per component to stderr\n"
 "  -h, --help          this help\n"
 "      --help=tune     expert settings (--tune, --show-settings)\n", f);
 	else
 		fputs(
-"Usage: gxz phylo [options] <genome_list.txt> <output.tar.xz>\n"
-"       gxz phylo [options] -i <genome.fa> [-i ...] <output.tar.xz>\n"
-"       gxz phylo [options] -o <output.tar.xz> <genome.fa> [...]\n"
+"Usage: gxz phylo [options] [INPUT ...] OUTPUT\n"
+"\n"
+"INPUTs are FASTA files, or lists of paths with -l, in supplied order.\n"
+"With no INPUT, read stdin. Use - as INPUT for stdin or OUTPUT for stdout.\n"
 "\n"
 "Archive phylogenetically ordered bacterial genome FASTA files (raw or\n"
 ".gz) as a MiniPhy-style .tar.xz (ustar, LZMA2, CRC64) readable with\n"
@@ -106,14 +126,12 @@ usage(FILE *f)
 "\n"
 "  -T, --threads=N     compute threads (default 1; 0 = half of the cores)\n"
 "  -d, --dir=DIR       directory prefix of archive members (--prefix)\n"
-"  -0 ... -9           accepted for compatibility (-9 default)\n"
 "      --batch-size=S  soft compressed size per archive in MB\n"
-"                      (e.g. 50, 100M, 1G); writes <prefix>__NNNN.tar.xz\n"
-"  -i FILE             genome FASTA input (repeatable)\n"
-"  -o FILE             output archive; positional args are genomes\n"
+"                      writes <prefix>__NNNN.tar.xz (no stdout)\n"
+"  -l, --list          read one genome path per line from each input\n"
+"      --name=NAME     member name for FASTA on stdin (default stdin.fa)\n"
+"  -f, --force         replace existing archives, never input files\n"
 "      --stock         use the unmodified liblzma -9 encoder\n"
-"      --raw           <file> <output.xz> instead: one file of raw bytes\n"
-"                      as one .xz stream, without FASTA or tar handling\n"
 "  -v, --verbose       print statistics to stderr\n"
 "  -h, --help          this help\n"
 "      --help=tune     expert settings (--tune, --show-settings)\n", f);
@@ -198,8 +216,14 @@ read_list(const char *path, strvec *sv)
 		size_t b = i;
 		while (b < e && (buf[b] == ' ' || buf[b] == '\t'))
 			++b;
-		if (e > b)
+		if (e > b) {
+			if (memchr(buf + b, 0, e - b) != NULL)
+				gxz_die("%s: NUL in genome path", path);
+			if (e - b == 1 && buf[b] == '-')
+				gxz_die("%s: expected a file path in the list, "
+						"got '-'", path);
 			strvec_push(sv, buf + b, e - b);
+		}
 		i = j + 1;
 	}
 	free(buf);
@@ -387,7 +411,6 @@ main(int argc, char **argv)
 	gxz_opts opts;
 	memset(&opts, 0, sizeof(opts));
 	opts.threads = 1;
-	opts.level = 9;
 #ifdef GXZ_HAVE_GENOME_ENGINE
 	opts.engine = GXZ_ENGINE_GENOME;
 #else
@@ -396,27 +419,33 @@ main(int argc, char **argv)
 
 	strvec inputs = { NULL, 0, 0 };
 	strvec pos = { NULL, 0, 0 };
-	const char *out_path = NULL;
-	bool have_i = false;
+	const char *stdin_name = NULL;
+	bool lists = false;
+	bool policy_set = false;
+	bool force = false;
 	bool no_more_opts = false;
 	bool have_tune = false;
 	bool show_settings = false;
 	bool show_json = false;
 	const char *ms_paths[4] = { NULL, NULL, NULL, NULL };
-	const char *list_path = NULL;
 
 	// Command: the first argument. Without one the arguments are those
-	// of `gxz phylo` (the command line of Stage 1).
+	// of `gxz phylo`.
 	int first = 1;
+	opts.data = GXZ_DATA_PHYLO;
 	if (argc > 1 && strcmp(argv[1], "phylo") == 0) {
-		opts.data = GXZ_DATA_PHYLO;
+		first = 2;
+	} else if (argc > 1 && strcmp(argv[1], "raw") == 0) {
+		command = CLI_RAW;
+		opts.raw = true;
 		first = 2;
 	} else if (argc > 1 && strcmp(argv[1], "bms") == 0) {
+		command = CLI_BMS;
 		opts.data = GXZ_DATA_MS;
 		first = 2;
 	} else if (argc < 2 || strcmp(argv[1], "-h") == 0
 			|| strcmp(argv[1], "--help") == 0) {
-		usage_general = true;
+		command = CLI_GENERAL;
 		usage(argc < 2 ? stderr : stdout);
 		return argc < 2 ? 2 : 0;
 	} else if (argc > 1 && (strcmp(argv[1], "-V") == 0
@@ -425,7 +454,6 @@ main(int argc, char **argv)
 				lzma_version_string());
 		return 0;
 	}
-	usage_data = opts.data;
 
 	for (int i = first; i < argc; ++i) {
 		const char *a = argv[i];
@@ -447,6 +475,8 @@ main(int argc, char **argv)
 				opts.dir = opt_arg(argc, argv, &i, inl);
 			} else if (long_opt(a, "--batch-size", &inl)
 					|| long_opt(a, "--max-size", &inl)) {
+				if (command != CLI_PHYLO)
+					gxz_die("--batch-size requires gxz phylo");
 				opts.batch_bytes = parse_size_mb(
 						opt_arg(argc, argv, &i, inl));
 			} else if (strcmp(a, "--small") == 0) {
@@ -459,14 +489,30 @@ main(int argc, char **argv)
 					gxz_die("--fast and --small are mutually "
 							"exclusive");
 				opts.mode = GXZ_MODE_FAST;
-			} else if (opts.data == GXZ_DATA_MS
+			} else if (command == CLI_BMS
 					&& long_opt(a, "--joins", &inl)) {
 				ms_paths[2] = opt_arg(argc, argv, &i, inl);
-			} else if (opts.data == GXZ_DATA_MS
+			} else if (command == CLI_BMS
 					&& long_opt(a, "--abundances", &inl)) {
 				ms_paths[3] = opt_arg(argc, argv, &i, inl);
+			} else if (strcmp(a, "--list") == 0) {
+				lists = true;
+			} else if (strcmp(a, "--force") == 0) {
+				force = true;
+			} else if (long_opt(a, "--name", &inl)) {
+				stdin_name = opt_arg(argc, argv, &i, inl);
+			} else if (command == CLI_RAW && (strcmp(a, "--phylo") == 0
+					|| strcmp(a, "--superstring") == 0)) {
+				const enum gxz_data policy = strcmp(a, "--phylo") == 0
+						? GXZ_DATA_PHYLO : GXZ_DATA_MS;
+				if (policy_set && policy != opts.data)
+					gxz_die("--phylo and --superstring are "
+							"mutually exclusive");
+				opts.data = policy;
+				policy_set = true;
 			} else if (strcmp(a, "--raw") == 0) {
-				opts.raw = true;
+				gxz_die("use 'gxz raw%s' instead of --raw",
+						command == CLI_BMS ? " --superstring" : "");
 			} else if (strcmp(a, "--stock") == 0) {
 				opts.engine = GXZ_ENGINE_STOCK;
 			} else if (strcmp(a, "--verbose") == 0) {
@@ -500,40 +546,42 @@ main(int argc, char **argv)
 			continue;
 		}
 
-		// Short options (possibly clustered: -9v, -T4, -dDIR).
+		// Short options (possibly clustered: -lv, -T4, -dDIR).
 		for (const char *c = a + 1; *c != '\0'; ++c) {
-			if (*c >= '0' && *c <= '9') {
-				opts.level = *c - '0';
-			} else if (*c == 'v') {
+			if (*c == 'v') {
 				++opts.verbose;
 			} else if (*c == 'h') {
 				usage(stdout);
 				return 0;
-			} else if (opts.data == GXZ_DATA_MS
+			} else if (command == CLI_BMS
 					&& (*c == 'j' || *c == 'a')) {
 				ms_paths[*c == 'j' ? 2 : 3] = opt_arg(argc, argv,
 						&i, c[1] != '\0' ? c + 1 : NULL);
 				break;
-			} else if (*c == 'T' || *c == 'd' || *c == 'i'
-					|| *c == 'o') {
+			} else if (*c == 'l') {
+				lists = true;
+			} else if (*c == 'f') {
+				force = true;
+			} else if (*c == 'T' || *c == 'd') {
 				const char *val = opt_arg(argc, argv, &i,
 						c[1] != '\0' ? c + 1 : NULL);
-				if (*c == 'T') {
+				if (*c == 'T')
 					opts.threads = parse_threads(val);
-				} else if (*c == 'd') {
+				else
 					opts.dir = val;
-				} else if (*c == 'i') {
-					strvec_push(&inputs, val, strlen(val));
-					have_i = true;
-				} else {
-					out_path = val;
-				}
 				break;
 			} else {
 				gxz_die("unknown option: -%c (try --help)", *c);
 			}
 		}
 	}
+
+	if (command != CLI_PHYLO && (lists || stdin_name != NULL))
+		gxz_die("--list and --name require gxz phylo");
+	if (command == CLI_RAW && opts.dir != NULL)
+		gxz_die("gxz raw does not take a directory prefix");
+	if (command == CLI_BMS && force)
+		gxz_die("--force is available with gxz phylo and gxz raw");
 
 	if (opts.threads < 0)
 		gxz_die("invalid thread count");
@@ -550,8 +598,8 @@ main(int argc, char **argv)
 		// serial; only --fast has a parser for waves of several slices.
 		if (opts.threads != 1 && opts.mode != GXZ_MODE_FAST
 				&& opts.engine == GXZ_ENGINE_GENOME)
-			gxz_die("bms: -T<N> with N > 1 is available with --fast "
-					"only in this version");
+			gxz_die("%s: multiple threads require --fast",
+					opts.raw ? "raw --superstring" : "bms");
 	}
 	// The settings are resolved once here, so that an unsupported value
 	// or combination is refused before any output is created;
@@ -571,27 +619,23 @@ main(int argc, char **argv)
 		}
 	}
 
-	if (opts.raw || opts.data == GXZ_DATA_MS) {
-		// --raw: <input file> <output.xz>;
-		// bms: <superstring> <mask> <output.bms>.
-		if (have_i || out_path != NULL || opts.batch_bytes > 0)
-			gxz_die("-i, -o and --batch-size are not available "
-					"with %s", opts.raw ? "--raw" : "bms");
-		if (pos.n != (opts.raw ? 2U : 3U)) {
+	if (command == CLI_RAW) {
+		if (pos.n < 1 || pos.n > 2) {
+			usage(stderr);
+			return 2;
+		}
+		const char *in = pos.n == 1 ? "-" : pos.v[0];
+		const int ret = gxz_raw_main(&opts, in, pos.v[pos.n - 1], force);
+		strvec_free(&pos);
+		return ret;
+	}
+
+	if (command == CLI_BMS) {
+		if (pos.n != 3) {
 			usage(stderr);
 			return 2;
 		}
 		opts.pool_threads = opts.threads;
-		if (opts.raw) {
-			if (opts.dir != NULL || ms_paths[2] != NULL
-					|| ms_paths[3] != NULL)
-				gxz_die("-d, --joins and --abundances are not "
-						"available with --raw");
-			const int raw_ret = gxz_raw_main(&opts, pos.v[0],
-					pos.v[1]);
-			strvec_free(&pos);
-			return raw_ret;
-		}
 		if (opts.dir != NULL && opts.dir[0] == '\0')
 			opts.dir = NULL;
 		ms_paths[0] = pos.v[0];
@@ -601,32 +645,49 @@ main(int argc, char **argv)
 		return ms_ret;
 	}
 
-	if (out_path != NULL) {
-		// -o OUT: every positional argument is a genome file.
-		for (size_t k = 0; k < pos.n; ++k)
-			strvec_push(&inputs, pos.v[k], strlen(pos.v[k]));
-	} else if (have_i) {
-		if (pos.n != 1)
-			gxz_die("expected exactly one output path with -i "
-					"(try --help)");
-		out_path = pos.v[0];
-	} else {
-		if (pos.n != 2) {
-			usage(stderr);
-			return 2;
+	if (pos.n == 0) {
+		usage(stderr);
+		return 2;
+	}
+	const char *out_path = pos.v[pos.n - 1];
+	if (opts.batch_bytes > 0 && strcmp(out_path, "-") == 0)
+		gxz_die("--batch-size cannot write to stdout");
+
+	// Only the last positional argument is the output. An omitted
+	// input is equivalent to one explicit "-" in either input mode.
+	const size_t nsrc = pos.n - 1;
+	bool have_stdin = nsrc == 0;
+	for (size_t i = 0; i < nsrc; ++i) {
+		if (strcmp(pos.v[i], "-") == 0) {
+			if (have_stdin)
+				gxz_die("stdin may only be read once");
+			have_stdin = true;
 		}
-		read_list(pos.v[0], &inputs);
-		list_path = pos.v[0];
-		out_path = pos.v[1];
+	}
+	if (stdin_name != NULL) {
+		if (lists || !have_stdin)
+			gxz_die("--name requires FASTA input on stdin");
+		if (*stdin_name == '\0' || strpbrk(stdin_name, "/\\\r\n") != NULL
+				|| strcmp(stdin_name, ".") == 0
+				|| strcmp(stdin_name, "..") == 0)
+			gxz_die("--name expects a single file name");
+	} else {
+		stdin_name = "stdin.fa";
+	}
+
+	for (size_t i = 0; i < (nsrc ? nsrc : 1); ++i) {
+		const char *src = nsrc ? pos.v[i] : "-";
+		if (lists) {
+			gxz_input_register(src);
+			read_list(src, &inputs);
+		} else {
+			strvec_push(&inputs, src, strlen(src));
+		}
 	}
 
 	if (opts.dir != NULL && opts.dir[0] == '\0')
 		opts.dir = NULL;
 
-	// No output may be one of the inputs (checked in gxz_out_open, before
-	// anything is truncated): the list and every genome file.
-	if (list_path != NULL)
-		gxz_input_register(list_path);
 	for (size_t k = 0; k < inputs.n; ++k)
 		gxz_input_register(inputs.v[k]);
 
@@ -639,7 +700,8 @@ main(int argc, char **argv)
 		for (size_t k = 0; k < inputs.n; ++k) {
 			struct stat st;
 			const size_t nl = strlen(inputs.v[k]);
-			if (stat(inputs.v[k], &st) != 0 || st.st_size < 0) {
+			if (strcmp(inputs.v[k], "-") == 0
+					|| stat(inputs.v[k], &st) != 0 || st.st_size < 0) {
 				hint = 0; // unknown: the loader reports it
 				break;
 			}
@@ -659,7 +721,7 @@ main(int argc, char **argv)
 		if (names == NULL || order == NULL)
 			gxz_die("out of memory");
 		for (size_t k = 0; k < inputs.n; ++k) {
-			names[k] = gxz_member_name(inputs.v[k], NULL);
+			names[k] = gxz_member_name(inputs.v[k], NULL, stdin_name);
 			order[k] = k;
 		}
 		dup_names = names;
@@ -680,8 +742,6 @@ main(int argc, char **argv)
 	char *prefix = NULL;
 	char *dir_base = NULL;
 	if (batching) {
-		if (strcmp(out_path, "-") == 0)
-			gxz_die("--batch-size cannot write to stdout");
 		size_t plen = strlen(out_path);
 		if (plen >= 7 && strcmp(out_path + plen - 7, ".tar.xz") == 0)
 			plen -= 7;
@@ -756,7 +816,7 @@ main(int argc, char **argv)
 					gxz_die("out of memory");
 				snprintf(batch_path, plen + 32, "%s__%04u.tar.xz",
 						prefix, batch_no);
-				out = gxz_out_open(batch_path);
+				out = gxz_out_open(batch_path, force);
 				if (dir_base != NULL) {
 					free(batch_dir);
 					const size_t dlen = strlen(dir_base);
@@ -767,7 +827,7 @@ main(int argc, char **argv)
 							dir_base, batch_no);
 				}
 			} else {
-				out = gxz_out_open(out_path);
+				out = gxz_out_open(out_path, force);
 			}
 			ar = gxz_archive_open(out, &opts);
 			if (ar == NULL)
@@ -811,7 +871,7 @@ main(int argc, char **argv)
 			}
 		}
 		char *name = gxz_member_name(inputs.v[k],
-				batching ? batch_dir : opts.dir);
+				batching ? batch_dir : opts.dir, stdin_name);
 		if (ar->add(ar, name, gp->buf, gp->len) != 0)
 			gxz_die("write error");
 		free(name);

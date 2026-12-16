@@ -23,6 +23,7 @@ Needs a C11 compiler, CMake, liblzma, zlib (gzip input) and libbz2 (`.bz2` membe
    container by `tar`. No format extension, no decoder change.
 2. Decoded bytes are exactly the specified ones: the canonical tar stream for `gxz phylo`; for `gxz bms` the
    superstring in upper case (ASCII a–z as A–Z, all else unchanged) and every other component byte for byte.
+   Both policies of `gxz raw` preserve every input byte.
 3. One Stream, one Block, one LZMA2 dictionary reset (at the start).
 4. `-T1` creates no thread; `-T<N>` never runs more than N.
 5. A match candidate is compared with the bytes it copies before it is used.

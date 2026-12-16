@@ -56,12 +56,13 @@ open(t + "/x.superstr", "w").write("".join(ss) + "\n")
 open(t + "/x.mask", "w").write("".join(r.choice("01") for _ in ss) + "\n")
 EOF
 
-P="-d batch $t/list.txt"
+P="-l -d batch $t/list.txt"
 B="$t/x.superstr $t/x.mask"
 
 ok() { total=$((total + 1)); if [ "$1" = 0 ]; then pass=$((pass + 1)); else echo "FAIL  $2"; fi; }
 run() { # run <output> <args...>: gxz with the output appended; 0 if it succeeded
 	o=$1; shift
+	rm -f "$o"
 	"$g" "$@" "$o" 2> "$t/err"
 }
 same() { # same <label> <file> <file>
@@ -70,10 +71,27 @@ same() { # same <label> <file> <file>
 
 # 1. Reference binary: identical bytes without overrides.
 if [ -n "$ref" ]; then
+	# Builds before the output-last CLI took lists implicitly.
+	implicit_list=0
+	"$ref" phylo --help | grep -q -- '--list' || implicit_list=1
+	# Before gxz raw, the same policies used an option on the archive commands.
+	raw_command=0
+	"$ref" --help | grep -q '^  raw ' && raw_command=1
 	n=0
 	while read -r lab args; do
 		n=$((n + 1))
-		"$ref" $args "$t/r.out" 2> /dev/null; "$g" $args "$t/n.out" 2> /dev/null
+		ref_args=$args
+		if [ "$implicit_list" = 1 ]; then
+			ref_args=$(printf '%s\n' "$args" | sed 's/ -l / /')
+		fi
+		if [ "$raw_command" = 0 ]; then
+			case $args in
+				"raw --superstring "*) ref_args="bms --raw ${args#raw --superstring }";;
+				"raw "*) ref_args="phylo --raw ${args#raw }";;
+			esac
+		fi
+		"$ref" $ref_args "$t/r.out" 2> /dev/null
+		"$g" $args "$t/n.out" 2> /dev/null
 		same "reference: $lab" "$t/r.out" "$t/n.out"
 		rm -f "$t/r.out" "$t/n.out"
 	done <<EOF
@@ -90,9 +108,9 @@ bms-fast-T1 bms --fast -T1 $B
 bms-default-T1 bms -T1 $B
 bms-small-T1 bms --small -T1 $B
 bms-fast-T4 bms --fast -T4 $B
-raw-phylo-fast phylo --fast --raw $t/g0.fa
-raw-bms-default bms --raw $t/x.superstr
-raw-bms-small bms --small --raw $t/x.superstr
+raw-phylo-fast raw --fast $t/g0.fa
+raw-bms-default raw --superstring $t/x.superstr
+raw-bms-small raw --superstring --small $t/x.superstr
 numeric-fast-1:3,3:4 phylo --fast --tune=1:3,3:4,17:128 -T1 $P
 numeric-default-35:64 phylo --tune=35:64,38:16,14:2,41:32 -T1 $P
 numeric-default-43:256 phylo --tune=43:256 -T1 $P
@@ -103,7 +121,7 @@ else
 fi
 
 # 2. --show-settings: no files needed, exit 0, replay line reproduces the run.
-for c in "phylo --fast" "phylo" "phylo --small" "bms --fast" "bms" "bms --small" "phylo --fast -T4" "phylo -T4" "bms --fast -T4"; do
+for c in "phylo --fast" "phylo" "phylo --small" "bms --fast" "bms" "bms --small" "phylo --fast -T4" "phylo -T4" "bms --fast -T4" "raw" "raw --superstring --fast"; do
 	total=$((total + 1))
 	if "$g" $c --show-settings > "$t/s.txt" 2> "$t/err" && grep -q "^replay: " "$t/s.txt" \
 			&& "$g" $c --show-settings=json > "$t/s.json" 2>> "$t/err" \
@@ -113,7 +131,7 @@ for c in "phylo --fast" "phylo" "phylo --small" "bms --fast" "bms" "bms --small"
 		echo "FAIL  --show-settings for '$c': $(head -n 1 "$t/err")"; continue
 	fi
 	rp=$(sed -n 's/^replay: *//p' "$t/s.txt")
-	case $c in bms*) in=$B;; *) in=$P;; esac
+	case $c in bms*) in=$B;; raw*) in=$t/x.superstr;; *) in=$P;; esac
 	run "$t/a.out" $c $in; ra=$?
 	run "$t/b.out" $c "$rp" $in; rb=$?
 	if [ $ra -eq 0 ] && [ $rb -eq 0 ]; then same "replayed settings of '$c'" "$t/a.out" "$t/b.out"; else ok 1 "replayed settings of '$c': exit $ra / $rb: $(head -n 1 "$t/err")"; fi
@@ -153,7 +171,7 @@ eq "numeric dictionary below 64 MiB is raised" "phylo -T1" "$P" --tune=43:16 -- 
 eq "numeric 43:0 = not given" "phylo --small -T1" "$P" --tune=43:0 -- --tune=3:64
 # option order relative to the preset and the command options
 total=$((total + 1))
-"$g" phylo --tune=stride=8 --fast -T1 $P "$t/a.out" 2> /dev/null; "$g" phylo -T1 -d batch --fast "$t/list.txt" --tune=stride=8 "$t/b.out" 2> /dev/null
+"$g" phylo --tune=stride=8 --fast -T1 $P "$t/a.out" 2> /dev/null; "$g" phylo -l -T1 -d batch --fast "$t/list.txt" --tune=stride=8 "$t/b.out" 2> /dev/null
 if [ -s "$t/a.out" ] && cmp -s "$t/a.out" "$t/b.out"; then pass=$((pass + 1)); else echo "FAIL  --tune before and after the preset"; fi
 rm -f "$t/a.out" "$t/b.out"
 # an override changes the archive, not what it decodes to (stock xz)
@@ -177,7 +195,7 @@ else
 	echo "FAIL  -v with dict=256MiB: $(grep 'gxz: settings' "$t/v.txt")"
 fi
 total=$((total + 1))
-if "$g" phylo --small -v -T1 $P "$t/o.xz" 2> "$t/v.txt" && grep -q "preset=small.*parser=optimal.*requested=auto.*effective=64 MiB.*declared=64 MiB" "$t/v.txt"; then pass=$((pass + 1)); else echo "FAIL  -v with the automatic history: $(grep 'gxz: settings' "$t/v.txt")"; fi
+if "$g" phylo --small -v -f -T1 $P "$t/o.xz" 2> "$t/v.txt" && grep -q "preset=small.*parser=optimal.*requested=auto.*effective=64 MiB.*declared=64 MiB" "$t/v.txt"; then pass=$((pass + 1)); else echo "FAIL  -v with the automatic history: $(grep 'gxz: settings' "$t/v.txt")"; fi
 total=$((total + 1))
 if "$g" phylo --fast -T1 $P - 2> /dev/null | "$xz" -t; then pass=$((pass + 1)); else echo "FAIL  archive on stdout"; fi
 total=$((total + 1))
@@ -242,6 +260,12 @@ bad "wave parser with 256 MiB (numeric)" phylo --fast --tune=43:256 $P
 bad "numeric dictionary above 1500 MiB" phylo --tune=43:2000 $P
 bad "numeric seed out of range" phylo --fast --tune=0:40 $P
 bad "numeric lc + lp" phylo --fast --tune=4:4,5:2 $P
+for level in 0 1 2 3 4 5 6 7 8 9; do
+	bad "phylo level -$level" phylo "-$level" $P
+	bad "bms level -$level" bms "-$level" $B
+done
+bad "clustered level" -v9 $P
+bad "level with --stock" phylo --stock -1 $P
 bad "--tune with --stock" phylo --stock --tune=stride=8 $P
 bad "bms: duplicate name" bms --fast --tune=stride=8,stride=8 $B
 bad "bms: optimal parser with threads" bms --fast -T4 --tune=parser=optimal $B

@@ -6,7 +6,7 @@
 // output that is the same file as an input (same device and inode: the
 // same path spelled differently, a symbolic link or a hard link) is
 // refused before anything is truncated. A regular-file output is written
-// to a temporary file next to its destination and renamed over it after a
+// to a temporary file next to its destination and published after a
 // successful close, so that an existing file is replaced only by a
 // complete archive; the temporary file is removed when the program stops
 // for any reason before that. A destination that is a symbolic link is
@@ -36,6 +36,7 @@ static size_t nins, ins_cap;
 static FILE *cur_f;
 static char *cur_dest;
 static char *cur_tmp; // NULL: written in place (not a regular file)
+static bool cur_force;
 static bool cleanup_set;
 
 
@@ -75,7 +76,7 @@ gxz_input_register(const char *path)
 
 
 FILE *
-gxz_out_open(const char *path)
+gxz_out_open(const char *path, bool force)
 {
 	if (cur_f != NULL)
 		gxz_die("internal error: two outputs open");
@@ -91,6 +92,8 @@ gxz_out_open(const char *path)
 					"nothing was written", path, ins[i].path);
 		if (S_ISDIR(st.st_mode))
 			gxz_die("%s: is a directory", path);
+		if (!force && S_ISREG(st.st_mode))
+			gxz_die("%s: already exists (use --force to replace it)", path);
 	}
 	// A symbolic link is followed: its target is the destination (and
 	// is replaced by rename like any regular file; the link stays).
@@ -113,6 +116,7 @@ gxz_out_open(const char *path)
 			gxz_die("%s: %s", path, strerror(errno));
 		return cur_f;
 	}
+	cur_force = force;
 	const size_t n = strlen(cur_dest) + 40;
 	cur_tmp = malloc(n);
 	if (cur_tmp == NULL)
@@ -156,8 +160,17 @@ gxz_out_close(FILE *f)
 	if (fclose(f) != 0)
 		gxz_die("%s: write error: %s", cur_dest, strerror(errno));
 	if (cur_tmp != NULL) {
-		if (rename(cur_tmp, cur_dest) != 0)
-			gxz_die("%s: %s", cur_dest, strerror(errno));
+		// link() refuses an existing destination atomically, even if
+		// another writer created it while we compressed the input.
+		if (cur_force) {
+			if (rename(cur_tmp, cur_dest) != 0)
+				gxz_die("%s: %s", cur_dest, strerror(errno));
+		} else {
+			if (link(cur_tmp, cur_dest) != 0)
+				gxz_die("%s: %s", cur_dest, strerror(errno));
+			if (unlink(cur_tmp) != 0)
+				gxz_die("%s: %s", cur_tmp, strerror(errno));
+		}
 		free(cur_tmp);
 		cur_tmp = NULL;
 	}

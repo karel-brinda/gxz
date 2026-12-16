@@ -3,12 +3,13 @@
 GXZ (`gxz`) is a set of domain-specialized LZMA2 encoders. Every `.xz` it writes is an ordinary stream (one
 Stream, one Block, LZMA2, CRC64) that unmodified `xz` decodes; there is no decoder code in `src/`. liblzma is
 used only through its public API (headers, index and footer of the `.xz` Stream, CRC64, the stock encoder of
-`--stock`). Two data modes exist, each a command:
+`--stock`). Three commands share two encoder policies.
 
 | Command | Input | Output |
 |---|---|---|
-| `gxz phylo` | ordered list of bacterial genome FASTA files | MiniPhy-style `.tar.xz` (canonical ustar of normalized FASTA) |
+| `gxz phylo` | ordered FASTA inputs or lists of genome paths (`-l`) | MiniPhy-style `.tar.xz` (canonical ustar of normalized FASTA) |
 | `gxz bms` | components of a BiGreedy Masked Superstring archive | tar of one `.xz` (superstring) and `.bz2` members (mask, joins, abundances) |
+| `gxz raw` | one file or stdin | one byte-exact `.xz` stream using the Phylo or superstring policy |
 
 The code (`src/`) separates three concerns. A data mode touches the first two and never the third.
 
@@ -27,12 +28,15 @@ The code (`src/`) separates three concerns. A data mode touches the first two an
 | `gxz_in.c` | Loading (raw or gzip), FASTA normalization (one upper-case line per record, headers kept), ustar headers |
 | `gxz_ms.c` | BMS: component roles, consistency checks (lengths, unitig count vs. abundances), codec routing, tar packing |
 | `gxz_bz2.c` | `.bz2` members through the unmodified libbz2 (the bytes of `bzip2 -9`), block-parallel with `-T<N>` |
-| `gxz_out.c` | Output files: refused if they are an input (device and inode), written to a temporary sibling, renamed on success |
+| `gxz_out.c` | Output files: refused if they are an input (device and inode), regular files published from a temporary sibling by link (no overwrite) or rename (replacement) |
+
+`gxz raw` selects the Phylo policy by default or the BMS policy with `--superstring`.
+It reuses the streaming reader in `gxz_ms.c` with uppercasing disabled for both policies.
 
 An adapter gives the encoder bytes through the `gxz_archive` interface (`gxz.h`):
 
 - `add(name, data, len)`: one tar member (header, payload, padding); Phylo.
-- `add_raw(data, len)`: bytes as they are, in pieces of any size (`opts.raw`); BMS superstrings and `--raw`.
+- `add_raw(data, len)`: bytes as they are, in pieces of any size (`opts.raw`); BMS superstrings and `gxz raw`.
 - `finish()`: tar end-of-archive (not for raw streams), end of the `.xz` Stream.
 - `emitted(limit)`: compressed bytes so far, for soft batching.
 
