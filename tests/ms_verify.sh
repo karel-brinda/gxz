@@ -1,21 +1,21 @@
 #!/bin/sh
 # Verify a BMS archive written by `gxz bms` against its components, with
-# stock tools only (AGENTS.md, Sections 5.2 and 6.3):
+# stock tools only:
 #   - member names and order (tar -tf);
 #   - every .xz member: xz -t, one Stream and one Block, one dictionary
 #     reset (lzstat, when given), decoded bytes equal to the uppercase
 #     superstring, including unchanged line endings and nonletters;
 #   - every .bz2 member: bzip2 -t, decoded bytes equal to the component,
 #     and the member itself byte-identical to `bzip2 -9 -c <component>`.
-# Usage (from the xz-bact root):
+# Usage (from the repository root; XZ and LZSTAT name the programs):
 #   [DIRP=<dir prefix>] ms_verify.sh <archive.bms> <superstring> <mask> [<joins> [<abundances>]]
 # (an empty <joins> skips it). Prints "OK <n members>" and exits 0, or the
 # first failure and exits 1.
 set -u
 ar=$1; shift
 dir=${DIRP:-}
-xz=${XZ:-xz-baseline/build/xz}
-lzstat=${LZSTAT:-benchmarking-files/stage2-claude-fable-5.2-high/lzstat}
+xz=${XZ:-xz}
+lzstat=${LZSTAT:-build/lzstat}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ms_verify.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }

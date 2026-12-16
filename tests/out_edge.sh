@@ -4,10 +4,10 @@
 # must be refused with every input unchanged, for `gxz phylo` (genome
 # files, the list, batch destinations), `gxz bms` and `--raw`; a failed
 # run must leave an existing archive as it was and no temporary file.
-# Usage (from the xz-bact root): out_edge.sh [<gxz>]
+# Usage (from the repository root): out_edge.sh [<gxz>]
 # Prints one line per case and "N/N passed"; exits 1 if any case failed.
 set -u
-g=${1:-xz-stage2-claude-fable-5.2-high/build/gxz}
+g=${1:-build/gxz}
 case $g in /*) ;; *) g=$(pwd)/$g;; esac
 t=$(mktemp -d "${TMPDIR:-/tmp}/out_edge.XXXXXX") || exit 1
 trap 'rm -rf "$t"' EXIT
@@ -86,7 +86,7 @@ for preset in --fast ""; do
 	rm -f w/tgt.out w/link2.out
 	good "phylo $preset: existing archive replaced" w/new.out phylo $preset w/list.txt w/new.out
 	total=$((total + 1))
-	if xz -t w/new.out 2> /dev/null || [ -x "$OLDPWD/xz-baseline/build/xz" ] && "$OLDPWD/xz-baseline/build/xz" -t w/new.out; then
+	if "${XZ:-xz}" -t w/new.out 2> /dev/null; then
 		pass=$((pass + 1)); echo "ok    phylo $preset: the new archive is a valid .xz"
 	else
 		echo "FAIL  phylo $preset: the new archive is not a valid .xz"

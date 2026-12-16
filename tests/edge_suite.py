@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthetic edge-case suite for gxz (AGENTS.md Section 4.3).
+"""Synthetic edge-case suite for `gxz phylo`.
 
 Builds small FASTA inputs covering gzip/raw mixes, CRLF multi-line records,
 mixed case, IUPAC codes, N runs, arbitrary ASCII headers, empty sequences,
@@ -8,8 +8,8 @@ header-less and empty files, tiny lists, duplicate member names and
 the stock `xz -dc` output byte-for-byte with an independent Python model of
 the normalization and ustar framing. Also extracts to disk with `tar -xf`.
 
-Usage (from the xz-bact root):
-    edge_suite.py <gxz> <xz-baseline> <workdir> [threads ...]
+Usage:
+    edge_suite.py <gxz> <stock xz> <workdir> [threads ...]
 Exit status 0 iff every check passes.
 """
 

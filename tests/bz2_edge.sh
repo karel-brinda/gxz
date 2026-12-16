@@ -6,10 +6,10 @@
 # the input, runs of 254-257 and multiples of 255 equal bytes, long
 # constant stretches (one block then covers up to 46 MB of input), random
 # bits, and every byte value.
-# Usage (from the xz-bact root): bz2_edge.sh [<gxz>]
+# Usage (from the repository root): bz2_edge.sh [<gxz>]
 # Prints failures and "N/N passed"; exits 1 if any case failed.
 set -u
-g=${1:-xz-stage2-claude-fable-5.2-high/build/gxz}
+g=${1:-build/gxz}
 t=$(mktemp -d "${TMPDIR:-/tmp}/bz2_edge.XXXXXX") || exit 1
 trap 'rm -rf "$t"' EXIT
 pass=0; total=0
