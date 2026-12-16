@@ -7,6 +7,8 @@
 
 #include "gxz.h"
 
+#include <lzma.h>
+
 #include <errno.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -50,7 +52,8 @@ usage(FILE *f)
 "sequences. BMS stores the superstring in uppercase and the mask exactly.\n"
 "\n"
 "`gxz <command> -h` prints the options of a command. Without a command,\n"
-"`gxz [options] <genome_list.txt> <output.tar.xz>` is `gxz phylo`.\n", f);
+"`gxz [options] <genome_list.txt> <output.tar.xz>` is `gxz phylo`.\n"
+"`gxz --version` prints the version.\n", f);
 	else if (usage_data == GXZ_DATA_MS)
 		fputs(
 "Usage: gxz bms [options] <superstring> <mask> <output.bms>\n"
@@ -394,6 +397,11 @@ main(int argc, char **argv)
 	} else if (argc > 1 && strcmp(argv[1], "bms") == 0) {
 		opts.data = GXZ_DATA_MS;
 		first = 2;
+	} else if (argc > 1 && (strcmp(argv[1], "-V") == 0
+			|| strcmp(argv[1], "--version") == 0)) {
+		printf("gxz %s (liblzma %s)\n", GXZ_VERSION,
+				lzma_version_string());
+		return 0;
 	} else if (argc < 2 || strcmp(argv[1], "-h") == 0
 			|| strcmp(argv[1], "--help") == 0) {
 		usage_general = true;

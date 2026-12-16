@@ -31,6 +31,10 @@
 #	define GXZ_NOINLINE
 #endif
 
+#ifndef GXZ_VERSION
+#	define GXZ_VERSION "unknown" // set by the build (CMakeLists.txt)
+#endif
+
 #define GXZ_DICT_SIZE (UINT32_C(1) << 26) // 64 MiB, preset -9
 
 ////////////////////////////////////////////////////////////////////////
