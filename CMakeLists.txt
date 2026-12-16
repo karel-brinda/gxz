@@ -10,13 +10,19 @@
 
 cmake_minimum_required(VERSION 3.16...4.0)
 
+# The published measurements were made with -O2 (the Release flags of the
+# XZ Utils build): use -O2 instead of CMake's default -O3 unless the user
+# sets CMAKE_C_FLAGS_RELEASE. project() defines the default, so the user's
+# setting is checked before it, as in XZ Utils.
+if(NOT DEFINED CMAKE_C_FLAGS_RELEASE)
+    set(GXZ_DEFAULT_RELEASE_FLAGS TRUE)
+endif()
+
 project(gxz VERSION 0.1.0 LANGUAGES C)
 
-# The published measurements were made with -O2 (the Release flags of the
-# XZ Utils build): keep -O2 instead of CMake's default -O3 unless the user
-# sets CMAKE_C_FLAGS_RELEASE.
-if(NOT DEFINED CMAKE_C_FLAGS_RELEASE)
-    set(CMAKE_C_FLAGS_RELEASE "-O2 -DNDEBUG" CACHE STRING
+if(GXZ_DEFAULT_RELEASE_FLAGS)
+    string(REPLACE "-O3" "-O2" _gxz_release_flags "${CMAKE_C_FLAGS_RELEASE}")
+    set(CMAKE_C_FLAGS_RELEASE "${_gxz_release_flags}" CACHE STRING
         "Flags used by the C compiler during Release builds." FORCE)
 endif()
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
