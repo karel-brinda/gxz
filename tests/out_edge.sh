@@ -108,7 +108,10 @@ for preset in --fast ""; do
 	ln -s x.mask w/sym.out; bad "bms: output is a symbolic link to the mask" bms $preset w/x.superstr w/x.mask w/sym.out; rm w/sym.out
 	ln w/x.superstr w/hard.out; bad "bms: output is a hard link to the superstring" bms $preset w/x.superstr w/x.mask w/hard.out; rm w/hard.out
 	bad "bms: failed check, existing archive kept" bms $preset -a w/x.joins w/x.superstr w/x.mask w/old.out
+	bad "bms: existing archive" bms $preset w/x.superstr w/x.mask w/old.out
+	bad "bms: force cannot replace input" bms $preset -f w/x.superstr w/x.mask ./w/x.mask
 	good "bms: archive written" w/new.bms bms $preset -j w/x.joins -a w/x.abundances w/x.superstr w/x.mask w/new.bms
+	good "bms: existing archive replaced" w/new.bms bms $preset -f w/x.superstr w/x.mask w/new.bms
 	for e in "" --stock; do
 		bad "raw --superstring $e: output is the input" raw -f --superstring $preset $e w/x.superstr w/x.superstr
 		bad "raw --superstring $e: output is the input, ./ spelling" raw -f --superstring $preset $e w/x.superstr ./w/x.superstr

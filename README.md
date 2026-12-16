@@ -83,7 +83,7 @@ Pass `--stock` to run the same input handling with unmodified `liblzma` preset 9
 **Inputs and outputs:**
 * The last positional argument is always the output.
 * In `gxz phylo` and `gxz raw`, `-` stands for `stdin` as input or `stdout` as output, and omitted inputs mean `stdin`. `gxz bms` writes its archive with seeks and needs an output file.
-* `gxz phylo` and `gxz raw` refuse to replace an existing output unless `-f` / `--force` is given; `gxz bms` replaces it. No command overwrites an input file, and outputs are published atomically, so a failed run leaves no partial file.
+* An existing output is replaced only with `-f` / `--force`, and never if it is an input file. Outputs are published atomically, so a failed run leaves no partial file.
 * `-v` / `--verbose` prints statistics to `stderr`; `gxz <command> -h` lists all options, and `gxz --help=tune` the expert settings.
 
 ### 3.1. Phylogenetically ordered genomes (gxz phylo)

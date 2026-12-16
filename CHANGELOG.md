@@ -13,7 +13,8 @@ history of `src/gxz/` is kept here).
   genome lists. For example, use `gxz phylo -l genomes.list out.tar.xz`. Without `-l`, GXZ reads each
   input as FASTA. Omit inputs to read stdin. Use `-` for stdout and `-f` to replace an existing archive.
 - `gxz bms`: components of a BiGreedy Masked Superstring archive → `.bms` (superstring as `.xz`, mask, joins and
-  abundances as `bzip2 -9` streams); the three presets; `-T<N>` with `--fast`.
+  abundances as `bzip2 -9` streams); the three presets; `-T<N>` with `--fast`; `-f` to replace an existing
+  archive.
 - `gxz raw [INPUT] OUTPUT` compresses a byte stream exactly. Replace `gxz phylo --raw` with
   `gxz raw` and `gxz bms --raw` with `gxz raw --superstring`. Use `-` for stdin or stdout.
 - Removed numeric compression levels (`-0` through `-9`). Use `--fast`, the default or `--small`.

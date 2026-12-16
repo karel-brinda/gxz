@@ -235,8 +235,9 @@ gxz_archive *gxz_archive_open(FILE *out, const gxz_opts *opts);
 /// and up to three .bz2 streams). paths: superstring, mask, joins,
 /// abundances; the last two may be NULL. Only the superstring is
 /// uppercased. The separate mask and other components stay byte-exact.
+/// An existing out_path is replaced only with force (never an input).
 int gxz_ms_main(const gxz_opts *opts, const char *const paths[4],
-		const char *out_path);
+		const char *out_path, bool force);
 
 /// The stream of `bzip2 -9` for a file, written to out by the unmodified
 /// libbz2 encoder; with threads > 1 block by block in parallel, with the

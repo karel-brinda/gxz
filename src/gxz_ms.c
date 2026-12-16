@@ -276,10 +276,10 @@ static const struct {
 
 int
 gxz_ms_main(const gxz_opts *opts, const char *const paths[4],
-		const char *out_path)
+		const char *out_path, bool force)
 {
 #ifndef GXZ_HAVE_BZIP2
-	(void)opts; (void)paths; (void)out_path;
+	(void)opts; (void)paths; (void)out_path; (void)force;
 	gxz_die("bms needs libbz2, which was not available at build time");
 #else
 	if (strcmp(out_path, "-") == 0)
@@ -362,7 +362,7 @@ gxz_ms_main(const gxz_opts *opts, const char *const paths[4],
 				(unsigned long long)unitigs);
 	}
 
-	FILE *out = gxz_out_open(out_path, true);
+	FILE *out = gxz_out_open(out_path, force);
 
 	static const uint8_t zeros[1024];
 	uint8_t hdr[4096];

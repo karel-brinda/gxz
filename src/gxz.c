@@ -104,6 +104,7 @@ usage(FILE *f)
 "  -T, --threads=N     compute threads of the superstring encoder (default 1;\n"
 "                      0 = half of the cores; N > 1 with --fast only)\n"
 "  -d, --dir=DIR       directory prefix of archive members (--prefix)\n"
+"  -f, --force         replace an existing archive, never an input file\n"
 "      --stock         superstring with the unmodified liblzma -9 encoder\n"
 "  -v, --verbose       print sizes and times per component to stderr\n"
 "  -h, --help          this help\n"
@@ -580,8 +581,6 @@ main(int argc, char **argv)
 		gxz_die("--list and --name require gxz phylo");
 	if (command == CLI_RAW && opts.dir != NULL)
 		gxz_die("gxz raw does not take a directory prefix");
-	if (command == CLI_BMS && force)
-		gxz_die("--force is available with gxz phylo and gxz raw");
 
 	if (opts.threads < 0)
 		gxz_die("invalid thread count");
@@ -640,7 +639,7 @@ main(int argc, char **argv)
 			opts.dir = NULL;
 		ms_paths[0] = pos.v[0];
 		ms_paths[1] = pos.v[1];
-		const int ms_ret = gxz_ms_main(&opts, ms_paths, pos.v[2]);
+		const int ms_ret = gxz_ms_main(&opts, ms_paths, pos.v[2], force);
 		strvec_free(&pos);
 		return ms_ret;
 	}
