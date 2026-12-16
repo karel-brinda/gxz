@@ -4,7 +4,7 @@
 // 0..2000 at eight alignments, chained calls with random split points,
 // and reports the throughput of both on 256 MiB.
 //
-// Part of the CMake build (./crc_test, `ctest -R crc64`), or
+// Part of the CMake build (aux/crc_test, `ctest -R crc64`), or
 // cc -O2 -I src tests/crc_test.c src/gxz_crc.c -llzma -o crc_test
 
 #include "gxz.h"

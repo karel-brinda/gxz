@@ -3,8 +3,11 @@
 # GXZ: domain-specialized XZ encoders for genomic data.
 #
 #   cmake .
-#   make -j 4                         # ./gxz (and ./lzstat, ./kcov)
+#   make -j 4                         # ./gxz; helper programs in aux/
 #   ctest                             # edge suites (need python3, xz, bzip2, tar)
+#
+# Only gxz is built at the top of the build directory; the diagnostic tools,
+# the test program and the scratch files of the tests go to aux/.
 #
 # The build type defaults to Release (-O2 -DNDEBUG).
 
@@ -37,6 +40,8 @@ include(GNUInstallDirs)
 
 option(GXZ_TOOLS "Build the diagnostic tools lzstat and kcov" ON)
 option(GXZ_BMS "Build `gxz bms` (requires libbz2)" ON)
+
+set(GXZ_AUX_DIR "${CMAKE_CURRENT_BINARY_DIR}/aux")
 
 # liblzma: pkg-config first, so that header and library come from the same
 # installation (macOS ships liblzma without its header, which may then be
@@ -99,6 +104,9 @@ if(GXZ_TOOLS)
     # kcov: from where the sequence of an ordered genome list could be copied.
     add_executable(kcov tools/kcov.c)
     target_link_libraries(kcov PRIVATE ZLIB::ZLIB)
+
+    set_target_properties(lzstat kcov PROPERTIES
+                          RUNTIME_OUTPUT_DIRECTORY "${GXZ_AUX_DIR}")
 endif()
 
 
@@ -106,14 +114,20 @@ endif()
 # Tests
 #############################################################################
 
-include(CTest)
+# enable_testing() rather than include(CTest): no CDash files in the build
+# directory.
+option(BUILD_TESTING "Build the tests" ON)
 
 if(BUILD_TESTING)
+    enable_testing()
+
     # gxz_crc64 (PMULL on arm64) against liblzma's lzma_crc64.
     add_executable(crc_test tests/crc_test.c src/gxz_crc.c)
     target_include_directories(crc_test PRIVATE src)
     target_compile_definitions(crc_test PRIVATE _GNU_SOURCE)
     target_link_libraries(crc_test PRIVATE ${GXZ_LZMA})
+    set_target_properties(crc_test PROPERTIES
+                          RUNTIME_OUTPUT_DIRECTORY "${GXZ_AUX_DIR}")
     add_test(NAME crc64 COMMAND crc_test)
 
     find_package(Python3 COMPONENTS Interpreter)
@@ -125,7 +139,7 @@ if(BUILD_TESTING)
                  COMMAND ${Python3_EXECUTABLE} -I
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/edge_suite.py
                          $<TARGET_FILE:gxz> ${XZ_PROGRAM}
-                         ${CMAKE_CURRENT_BINARY_DIR}/edge 1 4)
+                         ${GXZ_AUX_DIR}/edge 1 4)
         add_test(NAME raw_edge
                  COMMAND ${Python3_EXECUTABLE} -I
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/raw_edge.py

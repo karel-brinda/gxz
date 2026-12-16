@@ -19,7 +19,7 @@ with `G=./gxz`.
 
    `gxz raw` codes one file as one `.xz` stream, without FASTA or tar handling. For BMS this showed +12.4% and
    +1.3% over `xz -9` on the development superstring (caps: +10% and +1%), i.e. how much policy was missing.
-3. Look at what stock `xz` does on the data: `./lzstat file.xz` (bits by symbol class, match lengths,
+3. Look at what stock `xz` does on the data: `aux/lzstat file.xz` (bits by symbol class, match lengths,
    distance slots; `LZSTAT_HIST=1` for histograms; `lzstat file from to` dumps a byte range). The BMS policy
    came from two such comparisons (repeats shorter than k; nearest occurrence versus longest occurrence).
 

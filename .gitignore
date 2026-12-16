@@ -8,14 +8,10 @@ CMakeScripts/
 cmake_install.cmake
 install_manifest.txt
 CTestTestfile.cmake
-DartConfiguration.tcl
 /Testing/
 /Makefile
 /compile_commands.json
 /gxz
-/lzstat
-/kcov
-/crc_test
-/edge/
+/aux/
 
 .DS_Store

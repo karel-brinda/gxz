@@ -63,7 +63,7 @@ curl -L https://github.com/karel-brinda/gxz/archive/refs/tags/v0.1.0.tar.gz | ta
 #   or the development version:  git clone https://github.com/karel-brinda/gxz && cd gxz
 
 cmake .
-make -j 4                               # builds ./gxz (and diagnostic tools ./lzstat, ./kcov)
+make -j 4                               # builds ./gxz (and diagnostic tools aux/lzstat, aux/kcov)
 ctest --output-on-failure               # optional (needs python3, xz, bzip2, tar)
 cmake --install . --prefix ~/.local     # optional
 ```
@@ -168,7 +168,7 @@ inputs ──► input adapter ──► bytes ──► shared LZMA2 encoder co
 
 * **How it fits together:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) documents the three-layer split, buffer/dictionary contracts, and invariants.
 * **Step-by-step recipe:** [`docs/recipes/add-mode.md`](docs/recipes/add-mode.md) walks through adding a mode from scratch using `gxz bms` as the worked example (registering a mode, writing an input adapter, tuning policy rows, and verifying with standard tools).
-* **Inspecting and tuning:** test existing policies directly on your data with `gxz raw`, inspect where `.xz` bits go with `./lzstat` and copy distances with `./kcov` (`tools/`), explore settings with `--tune=NAME=VALUE` (`gxz --help=tune`), and print an exact reproducible config line with `--show-settings[=json]`. (Custom `--tune` runs are outside preset size targets.)
+* **Inspecting and tuning:** test existing policies directly on your data with `gxz raw`, inspect where `.xz` bits go with `aux/lzstat` and copy distances with `aux/kcov` (sources in `tools/`), explore settings with `--tune=NAME=VALUE` (`gxz --help=tune`), and print an exact reproducible config line with `--show-settings[=json]`. (Custom `--tune` runs are outside preset size targets.)
 * **Rules and tests:** [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the hard invariants, `ctest` suites, and benchmarking protocol.
 
 

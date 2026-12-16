@@ -6,7 +6,7 @@ Read `docs/ARCHITECTURE.md` first; `docs/recipes/add-mode.md` walks through addi
 
 ```bash
 cmake .
-make -j "$(( $(getconf _NPROCESSORS_ONLN) / 2 ))"     # ./gxz, ./lzstat, ./kcov
+make -j "$(( $(getconf _NPROCESSORS_ONLN) / 2 ))"     # ./gxz; aux/lzstat, aux/kcov
 ```
 
 Needs a C11 compiler, CMake, liblzma, zlib (gzip input) and libbz2 (`.bz2` members of `gxz bms`;
@@ -44,7 +44,7 @@ sh tests/ms_edge.sh ./gxz            # BMS edge cases and rejections (verifier: 
 sh tests/out_edge.sh ./gxz           # outputs that are inputs, links, failed runs, thread counts
 sh tests/bz2_edge.sh ./gxz           # parallel .bz2 members = bzip2 -9, byte for byte
 sh tests/tune_edge.sh ./gxz [<earlier gxz>]   # settings: replay, names = indices, refusals
-./crc_test                           # CRC64 of gxz against liblzma's
+aux/crc_test                         # CRC64 of gxz against liblzma's
 ```
 
 All suites must pass before a commit that touches the encoder, an adapter or the output code, and the archive

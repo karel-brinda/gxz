@@ -22,7 +22,8 @@ history of `src/gxz/` is kept here).
   `--tune=IDX:VALUE` of development scripts still works), `--show-settings[=json]` with the source of every value
   and a line that reproduces the configuration; one resolver (`src/gxz_tune.c`) decides all encoder settings.
   Archives without overrides are unchanged.
-- Standalone CMake build against the system liblzma, zlib and libbz2; `gxz --version`; CTest edge suites; CI on
+- Standalone CMake build against the system liblzma, zlib and libbz2 (`gxz` at the top of the build directory,
+  the diagnostic tools `lzstat` and `kcov` and the test files in `aux/`); `gxz --version`; CTest edge suites; CI on
   Linux (x86-64, arm64) and macOS (arm64).
 
 Validation of the size targets (development benchmark suite: seven batches of the 661k collection, Zenodo

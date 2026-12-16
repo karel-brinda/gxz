@@ -15,7 +15,7 @@ set -u
 ar=$1; shift
 dir=${DIRP:-}
 xz=${XZ:-xz}
-lzstat=${LZSTAT:-./lzstat}
+lzstat=${LZSTAT:-./aux/lzstat}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ms_verify.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
