@@ -11,6 +11,10 @@ history of `src/gxz/` is kept here).
   (`--batch-size`).
 - `gxz bms`: components of a BiGreedy Masked Superstring archive → `.bms` (superstring as `.xz`, mask, joins and
   abundances as `bzip2 -9` streams); the three presets; `-T<N>` with `--fast`.
+- Expert settings: `gxz --help=tune`, `--tune=NAME=VALUE` for thirteen named settings (the numeric
+  `--tune=IDX:VALUE` of development scripts still works), `--show-settings[=json]` with the source of every value
+  and a line that reproduces the configuration; one resolver (`src/gxz_tune.c`) decides all encoder settings.
+  Archives without overrides are unchanged.
 - Standalone CMake build against the system liblzma, zlib and libbz2; `gxz --version`; CTest edge suites; CI on
   Linux (x86-64, arm64) and macOS (arm64).
 

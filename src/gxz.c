@@ -87,7 +87,8 @@ usage(FILE *f)
 "      --raw           <file> <output.xz> instead: one file of raw bytes\n"
 "                      as one .xz stream (benchmarks of the encoder alone)\n"
 "  -v, --verbose       print sizes and times per component to stderr\n"
-"  -h, --help          this help\n", f);
+"  -h, --help          this help\n"
+"      --help=tune     expert settings (--tune, --show-settings)\n", f);
 	else
 		fputs(
 "Usage: gxz phylo [options] <genome_list.txt> <output.tar.xz>\n"
@@ -114,7 +115,8 @@ usage(FILE *f)
 "      --raw           <file> <output.xz> instead: one file of raw bytes\n"
 "                      as one .xz stream, without FASTA or tar handling\n"
 "  -v, --verbose       print statistics to stderr\n"
-"  -h, --help          this help\n", f);
+"  -h, --help          this help\n"
+"      --help=tune     expert settings (--tune, --show-settings)\n", f);
 }
 
 
@@ -397,6 +399,9 @@ main(int argc, char **argv)
 	const char *out_path = NULL;
 	bool have_i = false;
 	bool no_more_opts = false;
+	bool have_tune = false;
+	bool show_settings = false;
+	bool show_json = false;
 	const char *ms_paths[4] = { NULL, NULL, NULL, NULL };
 	const char *list_path = NULL;
 
@@ -409,16 +414,16 @@ main(int argc, char **argv)
 	} else if (argc > 1 && strcmp(argv[1], "bms") == 0) {
 		opts.data = GXZ_DATA_MS;
 		first = 2;
-	} else if (argc > 1 && (strcmp(argv[1], "-V") == 0
-			|| strcmp(argv[1], "--version") == 0)) {
-		printf("gxz %s (liblzma %s)\n", GXZ_VERSION,
-				lzma_version_string());
-		return 0;
 	} else if (argc < 2 || strcmp(argv[1], "-h") == 0
 			|| strcmp(argv[1], "--help") == 0) {
 		usage_general = true;
 		usage(argc < 2 ? stderr : stdout);
 		return argc < 2 ? 2 : 0;
+	} else if (argc > 1 && (strcmp(argv[1], "-V") == 0
+			|| strcmp(argv[1], "--version") == 0)) {
+		printf("gxz %s (liblzma %s)\n", GXZ_VERSION,
+				lzma_version_string());
+		return 0;
 	}
 	usage_data = opts.data;
 
@@ -467,20 +472,27 @@ main(int argc, char **argv)
 			} else if (strcmp(a, "--verbose") == 0) {
 				++opts.verbose;
 			} else if (long_opt(a, "--tune", &inl)) {
-				// --tune=IDX:VALUE[,IDX:VALUE...] (development)
-				const char *t = opt_arg(argc, argv, &i, inl);
-				while (*t != '\0') {
-					char *e;
-					const long idx = strtol(t, &e, 10);
-					if (*e != ':' || idx < 0 || idx >= 48)
-						gxz_die("invalid --tune");
-					opts.tune[idx] = (int)strtol(e + 1, &e, 10) + 1;
-					t = (*e == ',') ? e + 1 : e;
-					if (*e != ',' && *e != '\0')
-						gxz_die("invalid --tune");
+				// --tune=NAME=VALUE[,...] or IDX:VALUE[,...]
+				char err[256];
+				if (!gxz_tune_parse(&opts, opt_arg(argc, argv, &i, inl),
+						err, sizeof(err)))
+					gxz_die("%s", err);
+				have_tune = true;
+			} else if (long_opt(a, "--show-settings", &inl)) {
+				show_settings = true;
+				if (inl != NULL && strcmp(inl, "json") == 0)
+					show_json = true;
+				else if (inl != NULL && strcmp(inl, "text") != 0)
+					gxz_die("--show-settings=%s: text or json", inl);
+			} else if (long_opt(a, "--help", &inl)) {
+				if (inl == NULL) {
+					usage(stdout);
+				} else if (strcmp(inl, "tune") == 0) {
+					gxz_tune_help(stdout);
+				} else {
+					gxz_die("--help=%s: unknown topic (try "
+							"--help=tune)", inl);
 				}
-			} else if (strcmp(a, "--help") == 0) {
-				usage(stdout);
 				return 0;
 			} else {
 				gxz_die("unknown option: %s (try --help)", a);
@@ -541,6 +553,24 @@ main(int argc, char **argv)
 			gxz_die("bms: -T<N> with N > 1 is available with --fast "
 					"only in this version");
 	}
+	// The settings are resolved once here, so that an unsupported value
+	// or combination is refused before any output is created;
+	// --show-settings prints them and ends (no input is needed).
+	if (opts.engine != GXZ_ENGINE_GENOME) {
+		if (have_tune || show_settings)
+			gxz_die("--tune and --show-settings belong to the gxz "
+					"encoder: not available with --stock");
+	} else {
+		gxz_settings st;
+		char err[256];
+		if (!gxz_settings_resolve(&opts, &st, err, sizeof(err)))
+			gxz_die("%s", err);
+		if (show_settings) {
+			gxz_settings_print(stdout, &opts, &st, show_json);
+			return 0;
+		}
+	}
+
 	if (opts.raw || opts.data == GXZ_DATA_MS) {
 		// --raw: <input file> <output.xz>;
 		// bms: <superstring> <mask> <output.bms>.

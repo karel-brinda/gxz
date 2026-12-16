@@ -42,15 +42,27 @@ bytes it is given, whatever they are.
 ## 2. Data modes and presets (policy)
 
 - `enum gxz_data` (`GXZ_DATA_PHYLO`, `GXZ_DATA_MS`) and `enum gxz_mode` (default, `--small`, `--fast`) in `gxz.h`.
-- All encoder parameters are set in one function, `gxz_genome_open` (`gxz_enc.c`), through `tune(opts, index,
-  default)`. The defaults there are the Phylo policy per preset.
-- `mode_policy[]` (same file) lists what another data mode changes: rows of (data mode, preset, tuning index,
-  value). BMS has nine rows (for `--fast` a denser 16-mer index and diagonals followed through denser
-  mismatches; for default and `--small` an occurrence chain of the longest seed).
-- `--tune=IDX:VALUE[,...]` overrides both (development and ablations; e.g. undoing the BMS rows measures the
-  generic policy on BMS data).
+- Every encoder parameter is a *setting* with an index, and `gxz_tune.c` is the only place where values are
+  decided. `gxz_settings_resolve()` applies, in this order: shared defaults and preset (`tune_base[]`), data mode
+  (`mode_policy[]`: rows of (data mode, preset, index, value); BMS has nine rows: for `--fast` a denser 16-mer
+  index and diagonals followed through denser mismatches, for default and `--small` an occurrence chain of the
+  longest seed), explicit overrides (`--tune`), then derived values and checks (thread count, dependencies
+  between settings, memory of the host).
+- Its result, `gxz_settings`, is what the command line validates before an output is opened, what
+  `--show-settings` and `--help=tune` print, and what `gxz_genome_open` (`gxz_enc.c`) reads; the comments there
+  say why each default is what it is.
+- Thirteen settings have a name, a unit and checked dependencies (`--tune=NAME=VALUE`; `tune_named[]`, listed by
+  `gxz --help=tune`). All settings are reachable by index (`--tune=IDX:VALUE`), which development scripts use.
+  Names are strict: a value out of range, a duplicate, or a setting without effect (`dp-min` with the wave
+  parser, `parser=optimal` with threads, a history other than 64 MiB with the wave parser) is refused. Indices
+  keep their permissive development semantics.
+- `gxz <command> [preset] [-T N] [--tune ...] --show-settings[=json]` prints the resolved configuration, the
+  source of every value and one `--tune` argument that reproduces it, without reading an input. A run with
+  overrides is marked `custom` there and in the `-v` line of a run, which also gives the requested history, the
+  effective history and the dictionary declared in the `.xz`.
 
-Nothing else depends on the data mode: no branch on it exists in the parser, the coder or the serialization.
+Nothing else depends on the data mode or the preset: no branch on either exists in the parser, the coder or the
+serialization.
 
 ## 3. Shared encoder core (`gxz_enc.c`, `gxz_crc.c`)
 

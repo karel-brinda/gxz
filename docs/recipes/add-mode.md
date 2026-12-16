@@ -45,10 +45,12 @@ Lines of 64 bytes or more are parsed as DNA, shorter ones as text; that is the o
 
 ## 3. Give the mode its policy
 
-Add rows to `mode_policy[]` in `gxz_enc.c`: `{ data mode, preset, tuning index, value }`, each with a comment
-that states the reason and the measurement. Find values with `--tune=IDX:VALUE` on a development dataset or
-prefix before fixing them, and check at least one dataset of every other regime so that a row does not fit one
-file only. The indices are the first argument of the `tune()` calls in `gxz_genome_open`. If no combination of
+Add rows to `mode_policy[]` in `gxz_tune.c`: `{ data mode, preset, index, value }`, each with a comment that
+states the reason and the measurement. Find values with `--tune` (by name where one exists, `gxz --help=tune`;
+by index otherwise) on a development dataset or prefix before fixing them, and check at least one dataset of
+every other regime so that a row does not fit one file only. The indices are those of `tune_base[]` in the same
+file. `gxz <mode> [preset] --show-settings` then shows the rows with the source `mode`, and its `replay:` line
+records the complete configuration of a measurement. If no combination of
 existing parameters is enough, add the mechanism to the shared code behind a new tuning index that is off by
 default (the occurrence chain, index 42, is the BMS example), and check that archives of the other modes stay
 byte-identical.

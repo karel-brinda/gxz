@@ -105,6 +105,13 @@ The `--raw` option bypasses both input adapters and preserves every byte.
   (less for small inputs and small machines) and needs correspondingly more, as does decompression of its
   archives (like the reference `xz` command above).
 
+## Expert settings
+
+The three presets are complete configurations; nothing else is needed. For experiments, `gxz --help=tune` lists
+the settings that `--tune=NAME=VALUE` overrides, and `gxz <command> [preset] --show-settings` prints the
+configuration in use with a line that reproduces it. A run with overrides is outside the size target of its
+preset.
+
 ## More
 
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (how it is built), [`CONTRIBUTING.md`](CONTRIBUTING.md)

@@ -4875,74 +4875,6 @@ genc_finish(gxz_archive *a)
 }
 
 
-/// Policies of the data modes: values that differ from the preset defaults
-/// set in gxz_genome_open, as (data mode, preset, tuning index, value).
-/// This table and the defaults in gxz_genome_open are the only places
-/// where encoder parameters are chosen. A data mode without rows here
-/// uses the defaults (the Phylo policy); an explicit --tune=IDX:VALUE
-/// overrides both. The tuning indices are those of the tune() calls in
-/// gxz_genome_open.
-static const struct {
-	enum gxz_data data;
-	enum gxz_mode mode;
-	int idx;
-	unsigned val;
-} mode_policy[] = {
-	// BMS superstrings, --fast. A superstring of k-mers has few repeats
-	// of k or more bases; its redundancy is in shorter repeats (17...30
-	// bases at k = 31: flanks shared by variants) and in diverged copies
-	// with a mismatch every few bases (error k-mers of read sets). The
-	// sparse index of Phylo --fast (a 16-mer at every 16th position,
-	// every 64th in the coarse pass) finds a repeat of L bases with
-	// probability about (L - 15) / 16; at every 4th position all
-	// repeats of 19 or more bases are found. Diagonals are followed
-	// through denser mismatches (accepted from 4 matching bytes on,
-	// probing switched after 4), and candidates are compared over the
-	// next 32 bytes, not 256. 100 MB prefixes, vs. xz -9, Phylo policy
-	// -> this policy: E. coli pangenome k=31 +12.4% -> +4.2% (3.1 ->
-	// 4.0 s), human microbiome k=31 +5.3% -> +2.6%, k=15 sets +1.9%
-	// unchanged; 150 MB of human RNA-seq k=31: +12.9% with only the
-	// denser index at every 8th position, +7.4% with all rows (8.0 ->
-	// 9.6 s); the full RNA-seq set was +13.7%, over the cap, before.
-	{ GXZ_DATA_MS, GXZ_MODE_FAST, 1, 2 },   // fine grid: every 4th position
-	{ GXZ_DATA_MS, GXZ_MODE_FAST, 18, 2 },  // coarse grid: the same
-	{ GXZ_DATA_MS, GXZ_MODE_FAST, 3, 4 },   // index candidates per probe
-	{ GXZ_DATA_MS, GXZ_MODE_FAST, 10, 4 },  // diagonal accepted from 4 bytes
-	{ GXZ_DATA_MS, GXZ_MODE_FAST, 16, 4 },  // switch length
-	{ GXZ_DATA_MS, GXZ_MODE_FAST, 17, 32 }, // horizon of the comparison
-	// Default and --small: the same locus occurs in several variants
-	// far apart, and the nearest occurrence of a seed is often not the
-	// one that continues longest. The optimal parse also tries earlier
-	// occurrences of the longest seed (E. coli pangenome, k = 31,
-	// 100 MB prefix, vs. xz -9: +1.31% with the nearest only, +0.95%,
-	// +0.80%, +0.62%, +0.50%, +0.38% with 1, 2, 4, 8, 32 more; Phylo
-	// prefixes change by -0.2...+0.1% and take 20-30% longer, so the
-	// Phylo policy does not use it).
-	{ GXZ_DATA_MS, GXZ_MODE_DEFAULT, 42, 4 },
-	{ GXZ_DATA_MS, GXZ_MODE_SMALL, 42, 32 },
-	// --small without the tables of the seeds of 5...10 bases: on
-	// superstrings with k = 15 (few repeats of any length) they give
-	// +2.1% instead of -0.9% vs. xz -9 (short chance matches).
-	{ GXZ_DATA_MS, GXZ_MODE_SMALL, 34, 0x10 },
-};
-
-
-/// Tuning value: opts->tune[i] holds value + 1 (0 = not given).
-static unsigned
-tune(const gxz_opts *o, int i, unsigned def)
-{
-	if (o->tune[i] > 0)
-		return (unsigned)(o->tune[i] - 1);
-	for (size_t j = 0; j < sizeof(mode_policy) / sizeof(mode_policy[0]);
-			++j)
-		if (mode_policy[j].data == o->data
-				&& mode_policy[j].mode == o->mode
-				&& mode_policy[j].idx == i)
-			return mode_policy[j].val;
-	return def;
-}
-
-
 gxz_archive *
 gxz_genome_open(FILE *out, const gxz_opts *opts)
 {
@@ -4970,76 +4902,83 @@ gxz_genome_open(FILE *out, const gxz_opts *opts)
 	// Presets: --small = uniform fine sampling and exhaustive probing;
 	// default = adaptive index density; --fast = sparser sampling, fewer
 	// candidates, shorter text look-ahead, sparse probing of novel runs.
-	const bool fast = opts->mode == GXZ_MODE_FAST;
-	const bool small = opts->mode == GXZ_MODE_SMALL;
-	e->k = tune(opts, 0, 16);
+	// All values come from the resolver (gxz_tune.c: shared defaults,
+	// preset, data mode, --tune, derived values); the comments below
+	// say why the defaults are what they are.
+	gxz_settings S;
+	{
+		char err[256];
+		if (!gxz_settings_resolve(opts, &S, err, sizeof(err)))
+			gxz_die("%s", err);
+	}
+	e->k = S.v[0];
 	// Fine grid: every 4th position; --fast every 16th (every 8th until
 	// 5e32a96c: -9% time on divergent sequence for +0.2...+0.8% size).
-	e->s_log = tune(opts, 1, fast ? 4 : 2);
+	e->s_log = S.v[1];
 	// Coarse grid: every 16th position (default), every 64th for --fast
 	// in waves of one slice (every 16th in waves of several slices, see
 	// run_wave), none for --small.
-	e->c_log = tune(opts, 18, small ? 2 : fast ? 6 : 4);
+	e->c_log = S.v[18];
 	if (e->c_log < e->s_log)
 		e->c_log = e->s_log;
 	// Waves of several slices: coarse grid at most every 32nd position
 	// (--fast; every 16th for the other presets and for waves of small
 	// genomes, see run_wave).
-	e->c_log_mt = tune(opts, 28, fast ? 5 : 4);
+	e->c_log_mt = S.v[28];
 	if (e->c_log_mt < e->s_log)
 		e->c_log_mt = e->s_log;
 	e->wave_c_log = e->c_log;
-	e->fine_max = tune(opts, 19, 64);
+	e->fine_max = S.v[19];
 	// 2^25 buckets (128 MiB): on divergent data the index holds up to
 	// 2^24 live entries, and shorter chains outweigh the larger table.
-	e->hbits = tune(opts, 2, 25);
+	e->hbits = S.v[2];
 	// --small: 64 index candidates per probe and a horizon of 4096
 	// bytes for their comparison (mpneumo_01: 959,760 B -> 956,644 B
 	// with the candidates, 948,824 B with both and without the text
 	// inheritance below; BMM 940,532 B. Settings found by the
 	// supervisor's reviewer, GPT Astra 6.3, on 2026-12-15).
-	e->max_cands = tune(opts, 3, fast ? 2 : small ? 64 : 8);
+	e->max_cands = S.v[3];
 	// DNA has no byte alignment (pb=0); lc=4 lets the literal coder see
 	// whether the previous base was T (A, C, G share the high nibble).
-	e->lc = tune(opts, 4, 4);
-	e->lp = tune(opts, 5, 0);
-	e->pb = tune(opts, 6, 0);
+	e->lc = S.v[4];
+	e->lp = S.v[5];
+	e->pb = S.v[6];
 	// One 4 MiB slice per wave at -T1; with a pool, three 2 MiB slices
 	// per thread (see nslices below).
-	e->slice_size = (size_t)tune(opts, 7, opts->pool_threads > 1 ? 2 : 4)
+	e->slice_size = (size_t)S.v[7]
 			<< 20;
-	e->min_match = tune(opts, 8, e->k);
-	e->diag_limit = tune(opts, 9, 24);
-	e->diag_accept = tune(opts, 10, 8);
-	e->diag_pen = tune(opts, 15, 6);
-	e->demote_max = tune(opts, 11, 24);
-	e->switch_len = tune(opts, 16, 64);
-	e->horizon = tune(opts, 17, small ? 4096 : 256);
-	e->accel_after = tune(opts, 20, fast ? 64 : small ? 0 : 1024);
+	e->min_match = S.v[8];
+	e->diag_limit = S.v[9];
+	e->diag_accept = S.v[10];
+	e->diag_pen = S.v[15];
+	e->demote_max = S.v[11];
+	e->switch_len = S.v[16];
+	e->horizon = S.v[17];
+	e->accel_after = S.v[20];
 	if (e->accel_after == 0)
 		e->accel_after = SIZE_MAX / 16;
 	// --fast: a diagonal that covers fewer than 32 bytes is taken as a
 	// chance hit inside a novel run and leaves the probe step sparse.
-	e->accel_keep = tune(opts, 31, fast ? 32 : 0);
-	e->sw_backoff = tune(opts, 21, fast ? 4 : small ? 0 : 2);
+	e->accel_keep = S.v[31];
+	e->sw_backoff = S.v[21];
 	// A re-probe check covers one fine step; --fast half of one.
-	e->sw_probes = tune(opts, 22, fast ? 8 : 1U << e->s_log);
+	e->sw_probes = S.v[22];
 	// After a long copy a re-probe check covers one coarse step (at most
 	// 32 positions in waves of several slices, whose step is 16).
-	e->sw_probes_coarse = tune(opts, 23, 1U << e->c_log);
+	e->sw_probes_coarse = S.v[23];
 	e->sw_probes_coarse_mt = e->sw_probes_coarse < 32
 			? e->sw_probes_coarse : 32;
 	if (e->sw_probes_coarse_mt < (1U << e->c_log_mt)
 			&& (1U << e->c_log_mt) <= e->sw_probes_coarse)
 		e->sw_probes_coarse_mt = 1U << e->c_log_mt;
-	e->par_min = (size_t)tune(opts, 24, 96) << 10;
-	e->par_index = tune(opts, 25, 1) != 0;
-	e->fine_pre_pct = tune(opts, 29, 50);
-	e->incr_ok = tune(opts, 30, 1) != 0;
+	e->par_min = (size_t)S.v[24] << 10;
+	e->par_index = S.v[25] != 0;
+	e->fine_pre_pct = S.v[29];
+	e->incr_ok = S.v[30] != 0;
 	// --fast: text of earlier waves is searched only where the text of
 	// the current slice offers no match at all (nearer sources code
 	// more cheaply; -0.2...-0.7% size at equal time).
-	e->text_gta_skip = tune(opts, 26, fast ? 3 : 1U << 20);
+	e->text_gta_skip = S.v[26];
 	if (e->sw_probes < 1 || e->sw_probes > SW_PROBES_MAX
 			|| e->sw_probes_coarse < 1
 			|| e->sw_probes_coarse > SW_PROBES_MAX)
@@ -5052,33 +4991,33 @@ gxz_genome_open(FILE *out, const gxz_opts *opts)
 	// Default and --small: optimal parse of all DNA outside long copies
 	// with nearest-occurrence tables (see dt_gather and dp_block), at
 	// -T1 (waves of one slice). --fast keeps the Stage 1 parser.
-	e->dna_dp = tune(opts, 32, fast ? 0 : 1) != 0;
-	if (opts->pool_threads > 1) {
+	e->dna_dp = S.optimal;
+	if (S.parser_switched) {
 		// The optimal parse follows the coder in stream order and is
-		// not available to waves of several slices yet.
+		// not available to waves of several slices yet (the resolver
+		// refuses an explicit parser=optimal there).
 		// Said once per run, also without -v: the size targets of
 		// these presets hold at -T1 only.
 		static bool warned = false;
-		if (e->dna_dp && !warned) {
+		if (!warned) {
 			fprintf(stderr, "gxz: warning: with -T<N>, N > 1, the "
 				"default and --small presets use the wave parser of "
 				"--fast: the archive is larger than at -T1 and "
 				"outside the preset's size target\n");
 			warned = true;
 		}
-		e->dna_dp = false;
 	}
 	// Longest seed: 13 bases (table of 4^13 entries, 256 MiB). With 12
 	// (64 MiB) the full dustbin_01 was +1.03% above B9 at 00cb47f2; on
 	// its mid-collection prefix 13 gives +0.18% against +0.46%.
-	e->dt_kmax = tune(opts, 33, 13);
+	e->dt_kmax = S.v[33];
 	// Seed lengths with a table of their own, as a bit mask (bit k);
 	// kmax - 2, kmax - 1 and kmax share the big table.
 	// Default: 4 only (with kmax = 13: seeds of 4, 11, 12 and 13
 	// bases); --small: 4...10. The tables of 5...9 change the size by
 	// -0.1...+0.1% on the development prefixes and cost a third of the
 	// parse time.
-	const unsigned ksmask = tune(opts, 34, small ? 0x7F0 : 0x10);
+	const unsigned ksmask = S.v[34];
 	e->dt_nsm = 0;
 	for (unsigned k = 3; k + 3 <= e->dt_kmax && k < 16; ++k)
 		if (ksmask & (1U << k))
@@ -5088,15 +5027,15 @@ gxz_genome_open(FILE *out, const gxz_opts *opts)
 	// Shortest region that is parsed optimally; matches of the DNA
 	// parser from dna_anchor bytes on are kept as they are (0: only
 	// literal runs are parsed).
-	e->dna_dp_min = tune(opts, 35, 1);
-	e->dna_nice = tune(opts, 36, 64);
-	e->dk_ins = tune(opts, 37, 1);
-	e->dna_anchor = tune(opts, 38, 32);
-	e->dna_lr = tune(opts, 39, 1) != 0;
-	e->text_live = tune(opts, 40, 1) != 0;
+	e->dna_dp_min = S.v[35];
+	e->dna_nice = S.v[36];
+	e->dk_ins = S.v[37];
+	e->dna_anchor = S.v[38];
+	e->dna_lr = S.v[39] != 0;
+	e->text_live = S.v[40] != 0;
 	// Occurrences of the longest seed tried beyond the nearest one
 	// (chain of earlier occurrences, 256 MiB): 0 = none.
-	e->dt_chain = e->dna_dp ? tune(opts, 42, 0) : 0;
+	e->dt_chain = e->dna_dp ? S.v[42] : 0;
 	// Text (default preset): the longest match of the previous
 	// position, one byte shorter, is taken over when it has at least
 	// 16 bytes left, and the chains are not searched there (spneumo
@@ -5104,18 +5043,18 @@ gxz_genome_open(FILE *out, const gxz_opts *opts)
 	// eighth of the depths +0.27%; threshold 12: +0.37%, 24: +0.16%).
 	// (--small searches every position: 955,956 B instead of 959,760 B
 	// on mpneumo_01.)
-	e->text_inherit = tune(opts, 46, fast || small ? 0 : 16);
-	e->text_inh_div = tune(opts, 47, 0);
+	e->text_inherit = S.v[46];
+	e->text_inh_div = S.v[47];
 	if (e->dt_kmax < 6 || e->dt_kmax > DT_KMAX_MAX
 			|| e->dt_nk > DT_NK_MAX
 			|| e->dna_dp_min < 1 || e->dna_nice < 8)
 		gxz_die("invalid tuning parameters");
-	e->text_nice = tune(opts, 13, fast ? 13 : 64);
-	e->text_depth = tune(opts, 14, fast ? 1 : 8);
+	e->text_nice = S.v[13];
+	e->text_depth = S.v[14];
 	// 6-byte chain: 128 entries (spneumo prefix: +0.91% without it,
 	// +0.10% with 32, -0.02% with 128, -0.30% with 512; 3-byte chain
 	// alone at depth 128: +0.19% at twice the text time).
-	e->text_depth2 = tune(opts, 41, fast ? 0 : small ? 512 : 128);
+	e->text_depth2 = S.v[41];
 	if (e->text_nice < 4)
 		e->text_nice = 4;
 	if (e->k < 8 || e->k > 16 || e->s_log > 6 || e->hbits < 16
@@ -5126,37 +5065,26 @@ gxz_genome_open(FILE *out, const gxz_opts *opts)
 	// History kept in the window. Up to 64 MiB back every index works;
 	// beyond that only the nearest-occurrence seed tables do (their
 	// entries are absolute positions, and every candidate is compared
-	// byte by byte before use), i.e. the optimal parse of --small.
-	// --small: up to the 1500 MiB of the BMM reference, less when the
-	// input is known to be shorter (size_hint) or when the host is
-	// small: window (1.25 x history) and tables together stay under a
-	// third of the physical memory. tune 43 = history in MiB.
-	{
-		uint64_t h = GXZ_DICT_SIZE;
-		if (small && e->dna_dp) {
-			h = (uint64_t)1500 << 20;
-			const long pages = sysconf(_SC_PHYS_PAGES);
-			const long psize = sysconf(_SC_PAGESIZE);
-			if (pages > 0 && psize > 0) {
-				const uint64_t ram = (uint64_t)pages * (uint64_t)psize;
-				const uint64_t fixed = (uint64_t)1400 << 20;
-				const uint64_t room = ram / 3 > fixed
-						? (ram / 3 - fixed) / 5 * 4 : 0;
-				if (h > room)
-					h = room;
-			}
-			if (opts->size_hint > 0 && h > opts->size_hint)
-				h = opts->size_hint;
-		}
-		const unsigned mib = tune(opts, 43, 0);
-		if (mib != 0)
-			h = (uint64_t)mib << 20;
-		if (h < GXZ_DICT_SIZE)
-			h = GXZ_DICT_SIZE;
-		if (h > ((uint64_t)1500 << 20) || (!e->dna_dp
-				&& h != GXZ_DICT_SIZE))
-			gxz_die("invalid tuning parameters");
-		e->hist = (size_t)h;
+	// byte by byte before use), i.e. the optimal parse. The resolver
+	// chose it (setting 43, dict): a fixed size, or automatically up to
+	// the 1500 MiB of the BMM reference, less when the input is known to
+	// be shorter (size_hint) or when the host is small.
+	e->hist = (size_t)S.hist;
+	if (opts->verbose) {
+		char req[32];
+		if (S.hist_auto)
+			snprintf(req, sizeof(req), "auto");
+		else
+			snprintf(req, sizeof(req), "%u MiB", S.v[43]);
+		fprintf(stderr, "gxz: settings\tpreset=%s%s\tparser=%s\t"
+			"history requested=%s\teffective=%llu MiB\tdictionary "
+			"declared=%llu MiB\n",
+			opts->mode == GXZ_MODE_FAST ? "fast"
+			: opts->mode == GXZ_MODE_SMALL ? "small" : "default",
+			S.custom ? " (custom)" : "",
+			S.optimal ? "optimal" : "wave", req,
+			(unsigned long long)(S.hist >> 20),
+			(unsigned long long)(gxz_dict_encoded(S.hist) >> 20));
 	}
 	e->ring_bits = 27 - e->s_log;
 	// One slice per pool thread: with a read-ahead loader (-T4 and above)
@@ -5169,7 +5097,7 @@ gxz_genome_open(FILE *out, const gxz_opts *opts)
 	// around the single range-coding and read-ahead jobs of a wave
 	// (-T4, 12 x 2 MiB instead of 4 x 4 MiB: -2...-13% wall time).
 	if (e->nslices > 1)
-		e->nslices *= tune(opts, 12, 3);
+		e->nslices *= S.v[12];
 	if (e->slice_size * e->nslices > (GXZ_DICT_SIZE / 2))
 		e->slice_size = (GXZ_DICT_SIZE / 2) / e->nslices;
 	e->pb_mask = (1U << e->pb) - 1;
@@ -5182,8 +5110,8 @@ gxz_genome_open(FILE *out, const gxz_opts *opts)
 	// two more 256 MiB tables and stay under the 1 GB limit with 32 MiB
 	// of slide space; their archives do not depend on it.
 	e->slide = e->dna_dp ? (size_t)32 << 20 : (size_t)GXZ_DICT_SIZE * 2;
-	if (tune(opts, 44, 0) != 0)
-		e->slide = (size_t)tune(opts, 44, 0) << 20; // tune 44 = MiB
+	if (S.v[44] != 0)
+		e->slide = (size_t)S.v[44] << 20; // tune 44 = MiB
 	if (e->slide < e->hist / 4)
 		e->slide = e->hist / 4; // a slide moves the whole history
 	e->cap = e->hist + e->slide + e->slice_size * e->nslices;
@@ -5227,8 +5155,8 @@ gxz_genome_open(FILE *out, const gxz_opts *opts)
 					if (lim > q)
 						lim = (size_t)q;
 				}
-				if (opts->tune[45] > 0)
-					lim = (size_t)tune(opts, 45, 0) << 20;
+				if (S.src[45] == GXZ_SRC_USER)
+					lim = (size_t)S.v[45] << 20;
 				if (r > lim)
 					r = lim;
 				if (r > GXZ_DICT_SIZE)

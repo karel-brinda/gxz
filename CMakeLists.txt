@@ -66,6 +66,7 @@ add_executable(gxz
     src/gxz_ms.c
     src/gxz_out.c
     src/gxz_stock.c
+    src/gxz_tune.c
 )
 target_compile_definitions(gxz PRIVATE
     GXZ_VERSION="${PROJECT_VERSION}"
@@ -129,6 +130,12 @@ if(BUILD_TESTING)
                  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/out_edge.sh
                             $<TARGET_FILE:gxz>)
         set_tests_properties(output_safety PROPERTIES
+                             ENVIRONMENT "XZ=${XZ_PROGRAM}")
+        # Settings: --show-settings, named and numeric --tune, refusals.
+        add_test(NAME settings
+                 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/tune_edge.sh
+                            $<TARGET_FILE:gxz>)
+        set_tests_properties(settings PROPERTIES
                              ENVIRONMENT "XZ=${XZ_PROGRAM}")
     else()
         message(STATUS "gxz: python3 or xz not found, Phylo edge tests disabled")

@@ -31,11 +31,14 @@
 #	define GXZ_NOINLINE
 #endif
 
+#define GXZ_DICT_SIZE (UINT32_C(1) << 26) // 64 MiB, preset -9
+#define GXZ_DICT_MAX_MIB 1500U // longest history (MiB): that of the reference BMM
+#define GXZ_DICT_AUTO 65535U   // setting 43 (MiB): what the input needs
+#define GXZ_NTUNE 48           // indices of encoder settings
+
 #ifndef GXZ_VERSION
 #	define GXZ_VERSION "unknown" // set by the build (CMakeLists.txt)
 #endif
-
-#define GXZ_DICT_SIZE (UINT32_C(1) << 26) // 64 MiB, preset -9
 
 ////////////////////////////////////////////////////////////////////////
 // Input: FASTA loading + MiniPhy normalization, ustar headers
@@ -121,9 +124,61 @@ typedef struct {
 	// Total number of input bytes if known in advance, else 0 (--small
 	// then declares no larger dictionary than the input needs).
 	uint64_t size_hint;
-	// Tuning overrides (0 / negative = preset default); see gxz_enc.c.
-	int tune[48];
+	// Explicit overrides of encoder settings (--tune): value + 1, 0 = not
+	// given; tune_kind says how each was given. See gxz_tune.c.
+	int tune[GXZ_NTUNE];
+	uint8_t tune_kind[GXZ_NTUNE];
 } gxz_opts;
+
+////////////////////////////////////////////////////////////////////////
+// Encoder settings (gxz_tune.c)
+////////////////////////////////////////////////////////////////////////
+
+enum { GXZ_TUNE_NUMERIC = 1, GXZ_TUNE_NAMED = 2 };
+
+/// Where the value of a setting comes from (the stages of the resolver).
+enum gxz_src {
+	GXZ_SRC_DEFAULT = 0, // shared default
+	GXZ_SRC_PRESET = 1,  // --fast or --small
+	GXZ_SRC_MODE = 2,    // data mode (phylo, bms)
+	GXZ_SRC_USER = 3,    // --tune
+	GXZ_SRC_DERIVED = 4, // follows from other settings or the thread count
+};
+
+/// The resolved configuration of the genome encoder: the value of every
+/// index, where it comes from, and what follows for parser and history.
+typedef struct {
+	unsigned v[GXZ_NTUNE];
+	uint8_t src[GXZ_NTUNE]; // enum gxz_src
+	bool custom;            // at least one explicit override
+	bool optimal;           // parser: optimal parse (false: wave parser)
+	bool parser_switched;   // the preset's optimal parse gave way to -T<N>
+	bool hist_auto;         // dict=auto
+	bool hist_fixed;        // hist does not depend on the input
+	uint64_t hist_limit;    // automatic history: upper bound on this host
+	uint64_t hist;          // history in bytes (for opts->size_hint if automatic)
+} gxz_settings;
+
+/// Resolve the settings of opts (mode, data, threads, --tune, size_hint).
+/// Returns false with a message in err if a value or a combination is not
+/// supported.
+bool gxz_settings_resolve(const gxz_opts *opts, gxz_settings *s, char *err,
+		size_t errlen);
+
+/// Parse one --tune argument (NAME=VALUE or IDX:VALUE items, comma
+/// separated) into opts. Returns false with a message in err.
+bool gxz_tune_parse(gxz_opts *opts, const char *arg, char *err,
+		size_t errlen);
+
+/// --show-settings: the resolved configuration, as text or JSON.
+void gxz_settings_print(FILE *f, const gxz_opts *opts,
+		const gxz_settings *s, bool json);
+
+/// --help=tune.
+void gxz_tune_help(FILE *f);
+
+/// Dictionary size that an .xz declares for a history of dict bytes.
+uint64_t gxz_dict_encoded(uint64_t dict);
 
 ////////////////////////////////////////////////////////////////////////
 // Archive writer interface (one .tar.xz per instance)

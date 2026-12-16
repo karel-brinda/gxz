@@ -42,6 +42,7 @@ python3 tests/edge_suite.py ./gxz xz "$TMPDIR/edge" 1 4   # Phylo edge cases
 sh tests/ms_edge.sh ./gxz            # BMS edge cases and rejections (verifier: tests/ms_verify.sh)
 sh tests/out_edge.sh ./gxz           # outputs that are inputs, links, failed runs, thread counts
 sh tests/bz2_edge.sh ./gxz           # parallel .bz2 members = bzip2 -9, byte for byte
+sh tests/tune_edge.sh ./gxz [<earlier gxz>]   # settings: replay, names = indices, refusals
 ./crc_test                           # CRC64 of gxz against liblzma's
 ```
 
@@ -67,8 +68,13 @@ in the commit message. To check a Phylo archive against its input, compare the S
 ## Code
 
 - C11, tabs, the style of the surrounding file; comments say why, not what.
-- Parameters are set only in `gxz_genome_open` and `mode_policy` (`gxz_enc.c`); a new parameter gets a tuning
-  index there and a comment with the measurement that fixed its default.
+- Settings are decided only in `gxz_tune.c` (`tune_base`, `mode_policy`, the resolver). A new parameter gets an
+  index there and, in `gxz_genome_open`, a comment with the measurement that fixed its default. Give it a name
+  (`tune_named`) only if it is meant for experiments, with a range, its dependencies in the resolver and cases in
+  `tests/tune_edge.sh`.
+- A change of the settings code must not change any archive: save the binary first and pass it to
+  `tests/tune_edge.sh` as the second argument (it compares every command, preset and thread count byte for byte),
+  and compare `gxz <command> <preset> --show-settings` before and after.
 - SIMD needs a guarded scalar fallback.
 - A rejected experiment is removed from the code, not left behind a switch.
 
