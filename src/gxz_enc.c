@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: 0BSD
+// SPDX-License-Identifier: MIT
 //
 // gxz genome engine: domain-specific LZMA2 encoder for tar streams of
 // near-identical bacterial genomes.

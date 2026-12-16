@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: 0BSD
+// SPDX-License-Identifier: MIT
 //
 // gxz: CRC64 (ECMA-182, reflected; the .xz integrity check) of the tar
 // stream.

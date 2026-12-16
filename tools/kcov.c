@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: 0BSD
+// SPDX-License-Identifier: MIT
 //
 // kcov: where could the sequence of an ordered genome list be copied from?
 //

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: 0BSD
+// SPDX-License-Identifier: MIT
 //
 // Checks gxz_crc64() against lzma_crc64() on random buffers: every length
 // 0..2000 at eight alignments, chained calls with random split points,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: 0BSD
+// SPDX-License-Identifier: MIT
 //
 // gxz - MS data mode: input adapter and codec routing for the components
 // of a BMS (BiGreedy Masked Superstring) archive.

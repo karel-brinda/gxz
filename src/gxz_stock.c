@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: 0BSD
+// SPDX-License-Identifier: MIT
 //
 // gxz reference engine: tar stream fed to the unmodified liblzma preset
 // encoder (single-threaded). Kept as a correctness and ratio reference

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: 0BSD
+// SPDX-License-Identifier: MIT
 //
 // lzstat - development tool: decode a single-block .xz (LZMA2) file and
 // report where the compressed bits go, by symbol type (literal, match,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: 0BSD
+// SPDX-License-Identifier: MIT
 //
 // gxz (called bxz, "bacterial xz", in Stage 1 from 2026-11-29) - genome
 // archiver emitting MiniPhy-style .tar.xz

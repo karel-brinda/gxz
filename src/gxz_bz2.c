@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: 0BSD
+// SPDX-License-Identifier: MIT
 //
 // gxz - bzip2 members of a BMS archive, written by the unmodified libbz2
 // encoder at block size 9: the stream of `bzip2 -9` (= `bzip2 --best`),

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: 0BSD
+// SPDX-License-Identifier: MIT
 //
 // gxz input layer: FASTA (raw / gzip) loading, MiniPhy normalization
 // (single-line uppercase records) and deterministic POSIX ustar headers.
