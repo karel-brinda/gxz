@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `gxz phylo --index FILE` writes a TSV of archive and member names, normalized FASTA bytes,
+  sequence counts, total sequence lengths, per-member CRC-64/XZ checksums and assembly
+  fingerprints compatible with SeqKit v2.14.0 `sum -t dna`.
+
 ## 0.1.0 (2026-12-16)
 
 First standalone release of GXZ, previously developed as `src/gxz/` of an XZ Utils tree

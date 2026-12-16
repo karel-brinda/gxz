@@ -24,7 +24,8 @@ The code (`src/`) separates three concerns. A data mode touches the first two an
 
 | File | Role |
 |---|---|
-| `gxz.c` | Commands and options; the Phylo driver: list reading, duplicate member names, read-ahead loader, batching |
+| `gxz.c` | Commands and options; the Phylo driver: list reading, duplicate member names, read-ahead loader, batching and optional TSV index |
+| `gxz_seqkit.c` | Linear DNA assembly fingerprints for the Phylo index |
 | `gxz_in.c` | Loading (raw or gzip), FASTA normalization (one upper-case line per record, headers kept), ustar headers |
 | `gxz_ms.c` | BMS: component roles, consistency checks (lengths, unitig count vs. abundances), codec routing, tar packing |
 | `gxz_bz2.c` | `.bz2` members through the unmodified libbz2 (the bytes of `bzip2 -9`), block-parallel with `-T<N>` |
@@ -32,6 +33,21 @@ The code (`src/`) separates three concerns. A data mode touches the first two an
 
 `gxz raw` selects the Phylo policy by default or the BMS policy with `--superstring`.
 It reuses the streaming reader in `gxz_ms.c` with uppercasing disabled for both policies.
+
+With `--index`, the Phylo driver counts records and sequence symbols and computes both checksums from
+the same normalized buffer it passes to `add`. It writes each row in input order using the current
+batch and the final tar member name. One temporary index spans the run. Completed batches remain
+independently readable if a later batch fails, and the incomplete index is discarded.
+
+`member_crc64` covers all member bytes. For `seqkit_sum`, GXZ follows
+[SeqKit v2.14.0](https://github.com/shenwei356/seqkit/blob/v2.14.0/seqkit/cmd/sum.go) in linear DNA
+mode. It hashes lowercase sequence bytes in 32-byte chunks without modifying the member, sorts
+the unsigned XXH64 values and appends the total sequence byte count and record count. All values
+are serialized as little-endian 64-bit words. The final hexadecimal field is MD5 of the eight
+little-endian bytes of the XXH64 of that list. Scratch space for the list is eight bytes per record
+plus two words. The internal C implementations follow the [XXH64 specification](https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md)
+and [RFC 1321](https://www.rfc-editor.org/rfc/rfc1321) for the fixed eight-byte input. No external
+hash library or SeqKit executable is required.
 
 An adapter gives the encoder bytes through the `gxz_archive` interface (`gxz.h`):
 

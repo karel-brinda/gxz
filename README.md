@@ -124,7 +124,45 @@ gxz phylo --fast --batch-size 100 -d batch -l genomes.list out.tar.xz
 * Writes deterministic POSIX `ustar` archives with members named `<dir>/<basename>` (trailing `.gz` stripped; duplicate member paths rejected before writing).
 * Joins wrapped FASTA sequences onto one uppercase line per record, preserves header text and case, removes blank lines and CR, and keeps all other non-whitespace symbols.
 
-**Key options (`gxz phylo -h`):** `--fast`, `--small`, `-T`/`--threads=N`, `-l`/`--list`, `-d`/`--dir=DIR`, `--batch-size=SIZE`, `--name=NAME`, `-f`/`--force`, `--stock`, `-v`/`--verbose`.
+**Optional genome index**
+
+```bash
+gxz phylo -l --batch-size 100M --index index.tsv genomes.list collection.tar.xz
+```
+
+With or without batching, `--index FILE` writes one tab-separated row per genome in input order.
+The named index file is published after all archives close successfully. Use `-f` to replace it.
+Archive and member names in the TSV cannot contain tabs or line breaks.
+
+| Column | Meaning |
+|---|---|
+| `archive` | Archive basename, including the batch number if present, or `-` for stdout |
+| `member` | Exact path inside the tar archive, including any directory prefix |
+| `uncompressed_bytes` | Size of the extracted FASTA, including headers and line breaks, excluding tar padding |
+| `sequence_count` | Number of FASTA records, including records with an empty sequence |
+| `total_sequence_length` | Total number of sequence symbols, excluding headers and ASCII whitespace |
+| `member_crc64` | CRC-64/XZ of the extracted FASTA bytes, printed as 16 lowercase hexadecimal digits |
+| `seqkit_sum` | Full `seqkit sum -t dna` fingerprint of the extracted linear FASTA, or `-` for headerless input |
+
+`member_crc64` covers the normalized FASTA exactly as extracted, including headers and line breaks.
+`seqkit_sum` identifies the assembly across changes in headers, letter case, line wrapping and contig
+order. It preserves contig boundaries, orientation and duplicate counts. The fingerprint has 64 bits
+of information. Use it for comparisons and verify exact matches against the sequences when needed.
+
+GXZ computes both columns internally. To check a fingerprint independently, compare the first field
+of the following command with `seqkit_sum` for the same member.
+
+```bash
+seqkit sum -t dna extracted.fa
+```
+
+The reference is [SeqKit v2.14.0](https://github.com/shenwei356/seqkit/releases/tag/v2.14.0).
+Embedded spaces and tabs count towards the fingerprint even though `total_sequence_length` excludes them.
+An empty file has zero records and uses SeqKit's `seqkit.v0.1_LS_k0_` prefix. A sequence before the
+first header counts as one GXZ record and gives `-` for the whole member's fingerprint because
+SeqKit requires FASTA headers.
+
+**Key options (`gxz phylo -h`):** `--fast`, `--small`, `-T`/`--threads=N`, `-l`/`--list`, `-d`/`--dir=DIR`, `--batch-size=SIZE`, `--index=FILE`, `--name=NAME`, `-f`/`--force`, `--stock`, `-v`/`--verbose`.
 
 
 ### 3.2. Masked superstrings (gxz bms)

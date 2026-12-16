@@ -56,6 +56,19 @@ for preset in --fast ""; do
 	bad "phylo $preset: output is a genome" phylo $preset -fl w/list.txt w/a.fa
 	bad "phylo $preset: output is a genome, ./ spelling" phylo $preset -fl w/list.txt ./w/../w/b.fa
 	bad "phylo $preset: output is the list" phylo $preset -fl w/list.txt w/list.txt
+	bad "index: redirected archive" phylo -f --index stdout w/a.fa -
+	bad "index: existing" phylo --index w/old.out w/a.fa w/must-not-exist
+	bad "index: input" phylo -f --index w/a.fa w/a.fa w/must-not-exist
+	bad "index: input list" phylo -fl --index w/list.txt w/list.txt w/must-not-exist
+	bad "index: same new path as archive" phylo -f --index w/must-not-exist w/a.fa ./w/must-not-exist
+	bad "index: same existing path as archive" phylo -f --index w/old.out w/a.fa w/old.out
+	bad "index: same path as batch" phylo -f --index w/set__0001.tar.xz --batch-size 1 w/a.fa w/set.tar.xz
+	bad "index: failure keeps previous index" phylo -f --index w/old.out w/a.fa w/missing.fa w/must-not-exist
+	bad "index: duplicate" phylo -f --index w/x --index w/y w/a.fa w/must-not-exist
+	bad "index: malformed member" phylo --index w/x -d "$(printf 'bad\tname')" w/a.fa w/must-not-exist
+	bad "index: raw" raw --index w/x w/a.fa w/must-not-exist
+	bad "index: bms" bms --index w/x w/x.superstr w/x.mask w/must-not-exist
+	[ ! -e w/must-not-exist ] && [ ! -e w/set__0001.tar.xz ] && [ ! -e w/x ] && [ ! -e w/y ] || exit 1
 	bad "phylo $preset: force cannot replace input" phylo $preset -f w/a.fa w/b.fa ./w/b.fa
 	bad "phylo $preset: omitted output" phylo $preset w/a.fa w/b.fa
 	bad "phylo $preset: existing archive" phylo $preset -l w/list.txt w/old.out

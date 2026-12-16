@@ -32,19 +32,25 @@ typedef struct {
 static in_id *ins;
 static size_t nins, ins_cap;
 
-// The output being written (one at a time).
-static FILE *cur_f;
-static char *cur_dest;
-static char *cur_tmp; // NULL: written in place (not a regular file)
-static bool cur_force;
+// A Phylo index stays open across all of the archives it describes.
+typedef struct {
+	FILE *file;
+	char *dest;
+	char *tmp; // NULL for devices and FIFOs
+	bool force;
+} output;
+
+static output archive, index_file;
 static bool cleanup_set;
 
 
 static void
 out_cleanup(void)
 {
-	if (cur_tmp != NULL)
-		unlink(cur_tmp);
+	if (archive.tmp != NULL)
+		unlink(archive.tmp);
+	if (index_file.tmp != NULL)
+		unlink(index_file.tmp);
 }
 
 
@@ -75,17 +81,27 @@ gxz_input_register(const char *path)
 }
 
 
-FILE *
-gxz_out_open(const char *path, bool force)
+static FILE *
+open_output(output *o, const char *path, bool force)
 {
-	if (cur_f != NULL)
+	if (o->file != NULL)
 		gxz_die("internal error: two outputs open");
-	if (strcmp(path, "-") == 0)
-		return stdout;
-
 	struct stat st;
+	if (strcmp(path, "-") == 0) {
+		// Redirection can make stdout the same regular file as the
+		// index. Even --force must not replace the resulting archive.
+		struct stat idx;
+		if (index_file.file != NULL && fstat(STDOUT_FILENO, &st) == 0
+				&& stat(index_file.dest, &idx) == 0
+				&& st.st_dev == idx.st_dev && st.st_ino == idx.st_ino)
+			gxz_die("the index and archive cannot share stdout");
+		return stdout;
+	}
+
 	const bool exists = stat(path, &st) == 0;
 	if (exists) {
+		if (o == &index_file && !S_ISREG(st.st_mode))
+			gxz_die("%s: --index requires a regular file", path);
 		for (size_t i = 0; i < nins; ++i)
 			if (ins[i].dev == st.st_dev && ins[i].ino == st.st_ino)
 				gxz_die("%s: the output is the input file %s; "
@@ -105,23 +121,23 @@ gxz_out_open(const char *path, bool force)
 			gxz_die("%s: symbolic link that cannot be resolved: %s",
 					path, strerror(errno));
 	}
-	cur_dest = real != NULL ? real : strdup(path);
-	if (cur_dest == NULL)
+	o->dest = real != NULL ? real : strdup(path);
+	if (o->dest == NULL)
 		gxz_die("out of memory");
 	// Anything that exists and is not a regular file (a device, a FIFO)
 	// is written in place.
 	if (exists && !S_ISREG(st.st_mode)) {
-		cur_f = fopen(cur_dest, "wb");
-		if (cur_f == NULL)
+		o->file = fopen(o->dest, "wb");
+		if (o->file == NULL)
 			gxz_die("%s: %s", path, strerror(errno));
-		return cur_f;
+		return o->file;
 	}
-	cur_force = force;
-	const size_t n = strlen(cur_dest) + 40;
-	cur_tmp = malloc(n);
-	if (cur_tmp == NULL)
+	o->force = force;
+	const size_t n = strlen(o->dest) + 40;
+	o->tmp = malloc(n);
+	if (o->tmp == NULL)
 		gxz_die("out of memory");
-	snprintf(cur_tmp, n, "%s.gxz-tmp.%ld", cur_dest, (long)getpid());
+	snprintf(o->tmp, n, "%s.gxz-tmp.%ld", o->dest, (long)getpid());
 	if (!cleanup_set) {
 		atexit(&out_cleanup);
 		cleanup_set = true;
@@ -129,20 +145,42 @@ gxz_out_open(const char *path, bool force)
 	// A replacement never has wider permissions than the file it
 	// replaces (a new file gets the usual 0666 under the umask).
 	const mode_t mode = exists ? (st.st_mode & 0777) : 0666;
-	const int fd = open(cur_tmp, O_WRONLY | O_CREAT | O_EXCL, mode);
+	const int fd = open(o->tmp, O_WRONLY | O_CREAT | O_EXCL, mode);
 	if (fd >= 0 && exists)
 		fchmod(fd, mode); // exactly the old mode, whatever the umask
 	if (fd < 0) {
 		const int err = errno;
-		free(cur_tmp);
-		cur_tmp = NULL;
+		free(o->tmp);
+		o->tmp = NULL;
 		gxz_die("%s: cannot create the temporary output file next to "
 				"it: %s", path, strerror(err));
 	}
-	cur_f = fdopen(fd, "wb");
-	if (cur_f == NULL)
-		gxz_die("%s: %s", cur_tmp, strerror(errno));
-	return cur_f;
+	o->file = fdopen(fd, "wb");
+	if (o->file == NULL)
+		gxz_die("%s: %s", o->tmp, strerror(errno));
+	return o->file;
+}
+
+
+FILE *
+gxz_out_open(const char *path, bool force)
+{
+	return open_output(&archive, path, force);
+}
+
+
+FILE *
+gxz_index_open(const char *path, bool force)
+{
+	if (*path == '\0' || strcmp(path, "-") == 0)
+		gxz_die("--index requires a file name");
+	FILE *f = open_output(&index_file, path, force);
+	// Protect an existing index and the pending file from all batches,
+	// including aliases. For two identical new destinations the second
+	// exclusive creation of the temporary sibling also fails.
+	gxz_input_register(path);
+	gxz_input_register(index_file.tmp);
+	return f;
 }
 
 
@@ -154,42 +192,44 @@ gxz_out_close(FILE *f)
 			gxz_die("write error: %s", strerror(errno));
 		return;
 	}
-	if (f != cur_f)
+	output *o = f == index_file.file ? &index_file : &archive;
+	if (f == NULL || f != o->file)
 		gxz_die("internal error: unknown output");
-	cur_f = NULL;
+	o->file = NULL;
 	if (fclose(f) != 0)
-		gxz_die("%s: write error: %s", cur_dest, strerror(errno));
-	if (cur_tmp != NULL) {
+		gxz_die("%s: write error: %s", o->dest, strerror(errno));
+	if (o->tmp != NULL) {
 		// link() refuses an existing destination atomically, even if
 		// another writer created it while we compressed the input.
-		if (cur_force) {
-			if (rename(cur_tmp, cur_dest) != 0)
-				gxz_die("%s: %s", cur_dest, strerror(errno));
+		if (o->force) {
+			if (rename(o->tmp, o->dest) != 0)
+				gxz_die("%s: %s", o->dest, strerror(errno));
 		} else {
-			if (link(cur_tmp, cur_dest) != 0)
-				gxz_die("%s: %s", cur_dest, strerror(errno));
-			if (unlink(cur_tmp) != 0)
-				gxz_die("%s: %s", cur_tmp, strerror(errno));
+			if (link(o->tmp, o->dest) != 0)
+				gxz_die("%s: %s", o->dest, strerror(errno));
+			if (unlink(o->tmp) != 0)
+				gxz_die("%s: %s", o->tmp, strerror(errno));
 		}
-		free(cur_tmp);
-		cur_tmp = NULL;
+		free(o->tmp);
+		o->tmp = NULL;
 	}
-	free(cur_dest);
-	cur_dest = NULL;
+	free(o->dest);
+	o->dest = NULL;
 }
 
 
 void
 gxz_out_discard(FILE *f)
 {
-	if (f == NULL || f == stdout || f != cur_f)
+	output *o = f == index_file.file ? &index_file : &archive;
+	if (f == NULL || f == stdout || f != o->file)
 		return;
-	cur_f = NULL;
+	o->file = NULL;
 	fclose(f);
-	if (cur_tmp != NULL)
-		unlink(cur_tmp);
-	free(cur_tmp);
-	cur_tmp = NULL;
-	free(cur_dest);
-	cur_dest = NULL;
+	if (o->tmp != NULL)
+		unlink(o->tmp);
+	free(o->tmp);
+	o->tmp = NULL;
+	free(o->dest);
+	o->dest = NULL;
 }

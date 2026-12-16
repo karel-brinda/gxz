@@ -70,6 +70,7 @@ add_executable(gxz
     src/gxz_in.c
     src/gxz_ms.c
     src/gxz_out.c
+    src/gxz_seqkit.c
     src/gxz_stock.c
     src/gxz_tune.c
 )

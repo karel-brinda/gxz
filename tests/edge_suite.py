@@ -17,6 +17,7 @@ import gzip
 import hashlib
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -56,6 +57,68 @@ def member_name(path, prefix):
     if base.endswith(".gz"):
         base = base[:-3]
     return f"{prefix}/{base}" if prefix else base
+
+
+INDEX_HEADER = "archive\tmember\tuncompressed_bytes\tsequence_count\ttotal_sequence_length\tmember_crc64\tseqkit_sum\n"
+
+
+def crc64_entry(x):
+    for _ in range(8):
+        x = (x >> 1) ^ (0xC96C5795D7870F42 if x & 1 else 0)
+    return x
+
+
+CRC64_TABLE = [crc64_entry(x) for x in range(256)]
+
+
+def crc64(data):
+    crc = 0xFFFFFFFFFFFFFFFF
+    for b in data:
+        crc = CRC64_TABLE[(crc ^ b) & 255] ^ (crc >> 8)
+    return crc ^ 0xFFFFFFFFFFFFFFFF
+
+
+def index_row(archive, member, payload):
+    """Pattern for a full row. Fixed SeqKit vectors below also test the hash values."""
+    lines = payload.split(b"\n")
+    nseq = sum(line.startswith(b">") for line in lines)
+    if payload and not payload.startswith(b">"):
+        nseq += 1
+    length = sum(len(b"".join(line.split())) for line in lines if not line.startswith(b">"))
+    prefix = f"{archive}\t{member}\t{len(payload)}\t{nseq}\t{length}\t{crc64(payload):016x}\t"
+    fingerprint = r"seqkit\.v0\.1_DLS_k0_[0-9a-f]{32}"
+    if not payload:
+        fingerprint = r"seqkit\.v0\.1_LS_k0_56fc8fa222734a7d4b9ddedcca604bbf"
+    elif not payload.startswith(b">"):
+        fingerprint = "-"
+    return re.escape(prefix) + fingerprint + "\n"
+
+
+def check_fingerprints():
+    # Generated with SeqKit v2.14.0, seqkit sum -t dna on extracted members.
+    # No SeqKit installation is required to run the regression suite.
+    cases = [
+        (b">a\nAc\r\nTG\n", "ebbf2222271114c348d63ba64f486e9e"),
+        (b">contig_2\nctttt\n>contig_1\nacgt\n", "59d17218e8444f1f37a020f03e97b3d3"),
+        (b">a\nACGT\n>b\nCtTTT\n", "59d17218e8444f1f37a020f03e97b3d3"),
+        (b">a\nACGT\n>b\nACGT\n", "52a9ec7fdac24e2927e6ddc7b858acdc"),
+        (b">a\nACGT\n", "4430231c72102e113b94e0d31495f260"),
+        (b">a\nAC\n>b\nGT\n", "4af939d78d2a8f8fd708f1d9060baf5d"),
+        (b">a\nAGTC\n", "45cd6f47ab1d663b12042ff3dbe1a15d"),
+        (b">a\nGACT\n", "2176a789ac5f8295d91c723c54223451"),
+        (b">only\n\n", "9a42bd357aca0733222857822d017fda"),
+        (b">a\nACGT\n>b\nN n\tR\n>empty\n\n", "39e6ada7a1d2a6a724e5d675cc2eacc2"),
+        (b">a\n" + b"aCgTNRYSwkmbdhv-" * 17 + b"Z\n", "ceca4c0cbe9ce88bb5134a6340b70646"),
+    ]
+    paths = [write(f"sum{i}.fa.gz", gzip.compress(data)) for i, (data, _) in enumerate(cases)]
+    index = os.path.join(WORK, "sums.tsv")
+    r = run(["phylo", "--index", index, "-T4"] + paths + ["-"])
+    check(r.returncode == 0, "SeqKit index: exit")
+    if r.returncode == 0:
+        with open(index) as f:
+            actual = [row.rstrip("\n").split("\t")[-1] for row in f.readlines()[1:]]
+        check(actual == ["seqkit.v0.1_DLS_k0_" + h for _, h in cases],
+              "SeqKit v2.14.0 sum -t dna: order, case, duplicates, boundaries, strand, empty records")
 
 
 def ustar(members):
@@ -224,13 +287,16 @@ def main():
             bdir = os.path.join(WORK, "batch")
             shutil.rmtree(bdir, ignore_errors=True)
             os.makedirs(bdir)
-            r = run(["-T%d" % t, "--batch-size", limit, "-d", "bd", "-l", listfile, os.path.join(bdir, "set.tar.xz")])
+            index = os.path.join(WORK, "members.tsv")
+            r = run(["-T%d" % t, "--index", index, "--batch-size", limit, "-d", "bd",
+                     "-l", listfile, os.path.join(bdir, "set.tar.xz")])
             check(r.returncode == 0, f"-T{t} batch {limit}: exit")
             names = sorted(os.listdir(bdir))
             check(names == ["set__%04d.tar.xz" % (i + 1) for i in range(len(names))] and names,
                   f"-T{t} batch {limit}: names {names[:3]}")
             payload = bytearray()
             members = []
+            rows = [INDEX_HEADER]
             for i, n in enumerate(names):
                 path = os.path.join(bdir, n)
                 check(blocks(path) == ("1", "1"), f"-T{t} batch {limit}: {n} streams/blocks")
@@ -238,16 +304,39 @@ def main():
                     for m in tf.getmembers():
                         check(m.name.startswith("bd__%04d/" % (i + 1)), f"-T{t} batch {limit}: member dir {m.name}")
                         members.append(m.name.split("/", 1)[1])
-                        payload += tf.extractfile(m).read()
+                        data = tf.extractfile(m).read()
+                        rows.append(index_row(n, m.name, data))
+                        payload += data
                 if limit != "1":
                     check(i == len(names) - 1 or os.path.getsize(path) >= 20000,
                           f"-T{t} batch {limit}: {n} below the soft limit")
+            with open(index) as f:
+                check(re.fullmatch("".join(rows), f.read()), f"-T{t} batch {limit}: index matches every extracted member")
+            os.unlink(index)
             check(members == [member_name(p, "") for p in inputs], f"-T{t} batch {limit}: member order")
             check(bytes(payload) == b"".join(normalize(raw[p]) for p in inputs), f"-T{t} batch {limit}: payload")
             if limit == "1":
                 check(len(names) == 1, f"-T{t} batch 1M: single archive")
             else:
                 check(len(names) > 1, f"-T{t} batch {limit}: several archives")
+
+    check(crc64(b"123456789") == 0x995DC9BBDF1939FA, "CRC-64/XZ check value")
+    check_fingerprints()
+    # The optional index describes normalized tar members regardless of the
+    # input encoding. It must not change the archive itself.
+    index = os.path.join(WORK, "index.tsv")
+    out = os.path.join(WORK, "sample.tar.xz")
+    data = b">first header\r\nAc\ngt\n>empty\n>last\nN n\tR\n"
+    r = run(["phylo", "--index=" + index, "--name", "named.fa", out], gzip.compress(data))
+    check(r.returncode == 0 and re.fullmatch(INDEX_HEADER
+          + index_row("sample.tar.xz", "named.fa", normalize(data)), open(index).read()), "index: stdin with empty record")
+    ref = run(["phylo", "--name", "named.fa", "-"], data)
+    check(ref.returncode == 0 and open(out, "rb").read() == ref.stdout, "index: identical archive")
+    r = run(["phylo", "-f", "--index", index, "--stock", inputs[1], "-"])
+    check(r.returncode == 0 and re.fullmatch(INDEX_HEADER
+          + index_row("-", member_name(inputs[1], ""), normalize(raw[inputs[1]])), open(index).read()), "index: stdout")
+    r = run(["phylo", "-fl", "--index", index, out])
+    check(r.returncode == 0 and open(index).read() == INDEX_HEADER, "index: empty list")
 
     # Identical member order and normalization regardless of input source.
     out = os.path.join(WORK, "source.tar.xz")

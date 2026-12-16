@@ -64,6 +64,11 @@ size_t gxz_normalize(uint8_t *dst, const uint8_t *src, size_t n);
 /// Load (raw or gzip) and normalize one genome. Returns 0 on success.
 int gxz_load_genome(const char *path, gxz_buf *g);
 
+/// SeqKit v2.14.0 sum -t dna on a normalized FASTA with count records.
+/// A leading headerless sequence has no SeqKit fingerprint ("-").
+#define GXZ_SEQKIT_SIZE (sizeof("seqkit.v0.1_DLS_k0_") + 32)
+void gxz_seqkit_sum(const gxz_buf *g, size_t count, char sum[GXZ_SEQKIT_SIZE]);
+
 /// Ask the kernel to read a file into its cache in the background (no
 /// effect where the platform has no such call, or on error). The archiver
 /// names the next input files this way, so that reading them later does
@@ -218,7 +223,10 @@ void gxz_input_register(const char *path);
 /// to a temporary sibling. Only replace an existing file if force is set.
 FILE *gxz_out_open(const char *path, bool force);
 
-/// Close an output of gxz_out_open and move it to its destination.
+/// Open a separate Phylo index before writing the first archive.
+FILE *gxz_index_open(const char *path, bool force);
+
+/// Close an archive or index and move it to its destination.
 void gxz_out_close(FILE *f);
 
 /// Close an output without keeping it (its temporary file is removed).

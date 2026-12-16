@@ -130,6 +130,7 @@ usage(FILE *f)
 "      --batch-size=S  soft compressed size per archive in MB\n"
 "                      writes <prefix>__NNNN.tar.xz (no stdout)\n"
 "  -l, --list          read one genome path per line from each input\n"
+"      --index=FILE    TSV of member sizes, counts, lengths, CRC64 and SeqKit sums\n"
 "      --name=NAME     member name for FASTA on stdin (default stdin.fa)\n"
 "  -f, --force         replace existing archives, never input files\n"
 "      --stock         use the unmodified liblzma -9 encoder\n"
@@ -406,6 +407,57 @@ loader_side(void *vp)
 }
 
 
+static const char *
+archive_basename(const char *path)
+{
+	const char *slash = strrchr(path, '/');
+	return slash == NULL ? path : slash + 1;
+}
+
+
+static void
+check_index_field(const char *name)
+{
+	if (strpbrk(name, "\t\r\n") != NULL)
+		gxz_die("--index: tabs and line breaks in names cannot be "
+				"represented in TSV");
+}
+
+
+// Count the records of the normalized member while its buffer is still
+// owned by the caller. A header can have an empty sequence. A leading
+// sequence without a header is a single additional record.
+static void
+index_member(FILE *f, const char *path, const char *member, const gxz_buf *g)
+{
+	size_t count = 0;
+	size_t length = 0;
+	const uint8_t *p = g->buf;
+	const uint8_t *end = p + g->len;
+	while (p < end) {
+		const uint8_t *nl = memchr(p, '\n', (size_t)(end - p));
+		if (nl == NULL)
+			nl = end;
+		if (*p == '>') {
+			++count;
+		} else {
+			if (p == g->buf)
+				++count;
+			for (const uint8_t *q = p; q < nl; ++q)
+				length += *q != ' ' && (*q < '\t' || *q > '\r');
+		}
+		p = nl == end ? end : nl + 1;
+	}
+	char seqkit[GXZ_SEQKIT_SIZE];
+	gxz_seqkit_sum(g, count, seqkit);
+	const uint64_t crc = gxz_crc64(g->buf, g->len, 0);
+	if (fprintf(f, "%s\t%s\t%zu\t%zu\t%zu\t%016llx\t%s\n",
+			archive_basename(path), member, g->len, count, length,
+			(unsigned long long)crc, seqkit) < 0)
+		gxz_die("cannot write Phylo index: %s", strerror(errno));
+}
+
+
 int
 main(int argc, char **argv)
 {
@@ -421,6 +473,7 @@ main(int argc, char **argv)
 	strvec inputs = { NULL, 0, 0 };
 	strvec pos = { NULL, 0, 0 };
 	const char *stdin_name = NULL;
+	const char *index_path = NULL;
 	bool lists = false;
 	bool policy_set = false;
 	bool force = false;
@@ -500,6 +553,10 @@ main(int argc, char **argv)
 				lists = true;
 			} else if (strcmp(a, "--force") == 0) {
 				force = true;
+			} else if (long_opt(a, "--index", &inl)) {
+				if (command != CLI_PHYLO || index_path != NULL)
+					gxz_die("--index is allowed once with gxz phylo");
+				index_path = opt_arg(argc, argv, &i, inl);
 			} else if (long_opt(a, "--name", &inl)) {
 				stdin_name = opt_arg(argc, argv, &i, inl);
 			} else if (command == CLI_RAW && (strcmp(a, "--phylo") == 0
@@ -721,6 +778,8 @@ main(int argc, char **argv)
 			gxz_die("out of memory");
 		for (size_t k = 0; k < inputs.n; ++k) {
 			names[k] = gxz_member_name(inputs.v[k], NULL, stdin_name);
+			if (index_path != NULL)
+				check_index_field(names[k]);
 			order[k] = k;
 		}
 		dup_names = names;
@@ -761,6 +820,17 @@ main(int argc, char **argv)
 		}
 	}
 
+	FILE *index_out = NULL;
+	if (index_path != NULL) {
+		check_index_field(archive_basename(out_path));
+		if (opts.dir != NULL)
+			check_index_field(opts.dir);
+		index_out = gxz_index_open(index_path, force);
+		if (fputs("archive\tmember\tuncompressed_bytes\tsequence_count"
+				"\ttotal_sequence_length\tmember_crc64\tseqkit_sum\n", index_out) == EOF)
+			gxz_die("%s: write error: %s", index_path, strerror(errno));
+	}
+
 	gxz_buf g = { NULL, 0, 0 };
 
 	// Thread budget: with four or more threads one of them reads ahead.
@@ -798,6 +868,8 @@ main(int argc, char **argv)
 		if (ar != NULL && (k == inputs.n
 				|| (batching && ar->emitted(ar, opts.batch_bytes)
 					>= opts.batch_bytes))) {
+			if (index_out != NULL && fflush(index_out) != 0)
+				gxz_die("%s: write error: %s", index_path, strerror(errno));
 			if (ar->finish(ar) != 0)
 				gxz_die("write error");
 			ar = NULL;
@@ -871,6 +943,9 @@ main(int argc, char **argv)
 		}
 		char *name = gxz_member_name(inputs.v[k],
 				batching ? batch_dir : opts.dir, stdin_name);
+		if (index_out != NULL)
+			index_member(index_out, batching ? batch_path : out_path,
+					name, gp);
 		if (ar->add(ar, name, gp->buf, gp->len) != 0)
 			gxz_die("write error");
 		free(name);
@@ -887,8 +962,13 @@ main(int argc, char **argv)
 		// Do not leave a truncated archive behind (an archive that
 		// was there before stays as it was).
 		gxz_out_discard(out);
+		gxz_out_discard(index_out);
 		return ret;
 	}
+
+	// Publish only after every archive has been closed successfully.
+	if (index_out != NULL)
+		gxz_out_close(index_out);
 
 	// Nothing stays allocated after a successful run (leak checkers then
 	// report only real leaks; an error exit frees nothing).
