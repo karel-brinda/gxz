@@ -144,6 +144,18 @@ strvec_push(strvec *sv, const char *s, size_t len)
 
 
 static void
+strvec_free(strvec *sv)
+{
+	for (size_t i = 0; i < sv->n; ++i)
+		free(sv->v[i]);
+	free(sv->v);
+	sv->v = NULL;
+	sv->n = 0;
+	sv->cap = 0;
+}
+
+
+static void
 read_list(const char *path, strvec *sv)
 {
 	FILE *f = strcmp(path, "-") == 0 ? stdin : fopen(path, "rb");
@@ -545,13 +557,18 @@ main(int argc, char **argv)
 					|| ms_paths[3] != NULL)
 				gxz_die("-d, --joins and --abundances are not "
 						"available with --raw");
-			return gxz_raw_main(&opts, pos.v[0], pos.v[1]);
+			const int raw_ret = gxz_raw_main(&opts, pos.v[0],
+					pos.v[1]);
+			strvec_free(&pos);
+			return raw_ret;
 		}
 		if (opts.dir != NULL && opts.dir[0] == '\0')
 			opts.dir = NULL;
 		ms_paths[0] = pos.v[0];
 		ms_paths[1] = pos.v[1];
-		return gxz_ms_main(&opts, ms_paths, pos.v[2]);
+		const int ms_ret = gxz_ms_main(&opts, ms_paths, pos.v[2]);
+		strvec_free(&pos);
+		return ms_ret;
 	}
 
 	if (out_path != NULL) {
@@ -784,6 +801,14 @@ main(int argc, char **argv)
 		return ret;
 	}
 
+	// Nothing stays allocated after a successful run (leak checkers then
+	// report only real leaks; an error exit frees nothing).
 	free(g.buf);
+	free(prefix);
+	free(dir_base);
+	free(batch_dir);
+	free(batch_path);
+	strvec_free(&inputs);
+	strvec_free(&pos);
 	return 0;
 }
