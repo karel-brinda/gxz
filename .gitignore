@@ -1,2 +1,21 @@
+# Out-of-source builds (cmake -S . -B build)
 /build*/
+
+# In-source builds (cmake . && make)
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+install_manifest.txt
+CTestTestfile.cmake
+DartConfiguration.tcl
+/Testing/
+/Makefile
+/compile_commands.json
+/gxz
+/lzstat
+/kcov
+/crc_test
+/edge/
+
 .DS_Store
