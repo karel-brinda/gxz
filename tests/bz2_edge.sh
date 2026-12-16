@@ -62,7 +62,7 @@ chk() { # chk <label>: all thread counts give the bytes of bzip2 -9
 	bzip2 -9 -c "$t/m.mask" > "$t/ref.bz2" || { echo "bzip2 failed"; exit 1; }
 	for T in 2 3 4 8; do
 		total=$((total + 1))
-		if ${hook:+env GXZ_TEST_BMS_NOCHECK=1} "$g" bms --fast -T$T "$t/m.superstr" "$t/m.mask" "$t/o.bms" 2> "$t/err" \
+		if ${hook:+env GXZ_TEST_BMS_NOCHECK=1} "$g" bms -f --fast -T$T "$t/m.superstr" "$t/m.mask" "$t/o.bms" 2> "$t/err" \
 				&& tar -xOf "$t/o.bms" m.mask.bz2 | cmp -s - "$t/ref.bz2"; then
 			pass=$((pass + 1))
 		else
@@ -100,7 +100,7 @@ gen rand01 20000000; chk "rand01 n=20000000"
 
 # The parallel path must really be taken: -v reports the spliced blocks.
 total=$((total + 1))
-"$g" bms --fast -T4 -v "$t/m.superstr" "$t/m.mask" "$t/o.bms" 2> "$t/err"
+"$g" bms -f --fast -T4 -v "$t/m.superstr" "$t/m.mask" "$t/o.bms" 2> "$t/err"
 nb=$(grep "bms	mask	" "$t/err" | sed -e 's/.*blocks=\([0-9]*\).*/\1/')
 if grep "bms	mask	" "$t/err" | grep -q "(parallel)" && [ "${nb:-0}" -ge 20 ]; then
 	pass=$((pass + 1)); echo "ok    parallel path taken: $nb blocks spliced"
@@ -109,7 +109,7 @@ else
 fi
 # ... and at -T1 it is not.
 total=$((total + 1))
-"$g" bms --fast -T1 -v "$t/m.superstr" "$t/m.mask" "$t/o.bms" 2> "$t/err"
+"$g" bms -f --fast -T1 -v "$t/m.superstr" "$t/m.mask" "$t/o.bms" 2> "$t/err"
 if grep "bms	mask	" "$t/err" | grep -q "blocks=0 (one stream)"; then
 	pass=$((pass + 1)); echo "ok    -T1: one libbz2 stream"
 else
@@ -118,7 +118,7 @@ fi
 # Forced fallback after the first round (test hook): the member is cut
 # back and rewritten as one stream, with the same bytes.
 total=$((total + 1))
-if GXZ_TEST_BZ2_FALLBACK=1 "$g" bms --fast -T4 -v "$t/m.superstr" "$t/m.mask" "$t/o.bms" 2> "$t/err" \
+if GXZ_TEST_BZ2_FALLBACK=1 "$g" bms -f --fast -T4 -v "$t/m.superstr" "$t/m.mask" "$t/o.bms" 2> "$t/err" \
 		&& grep "bms	mask	" "$t/err" | grep -q "blocks=0 (one stream)" \
 		&& tar -xOf "$t/o.bms" m.mask.bz2 | cmp -s - "$t/ref.bz2" \
 		&& tar -tf "$t/o.bms" > /dev/null; then
