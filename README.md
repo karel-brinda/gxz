@@ -1,6 +1,6 @@
 # GXZ – XZ for genomic data
 
-Fast, domain-specialized [XZ](https://tukaani.org/xz/) compression for genomic data. GXZ compresses much faster than `xz -9` at close to the same archive size while writing standard `.xz` streams (and standard `.bz2` bit vectors in BMS archives). Everything it produces decompresses with unmodified `xz`, `tar`, and `bzip2` — no custom format, no GXZ decompressor.
+Fast, domain-specialized [XZ](https://tukaani.org/xz/) compression for genomic data. On phylogenetically ordered bacterial genome collections (single-threaded, `--fast`), GXZ compresses roughly **290× faster than `xz -9`** (~35× faster in the default preset within 1% of `xz -9` size), **10× faster than [AGC](https://github.com/refresh-bio/agc)**, and **1.3× faster than [MBGC2](https://github.com/kowallus/mbgc)** (geometric mean across 7 benchmark collections) while writing standard `.xz` streams (and standard `.bz2` bit vectors in BMS archives). Everything it produces decompresses with unmodified `xz`, `tar`, and `bzip2` — no custom format, no GXZ decompressor.
 
 [![Project Info](https://img.shields.io/badge/Project-Info-blue)](https://brinda.eu/mof)
 [![CI](https://github.com/karel-brinda/gxz/actions/workflows/ci.yml/badge.svg)](https://github.com/karel-brinda/gxz/actions/workflows/ci.yml)
