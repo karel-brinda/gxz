@@ -5,6 +5,10 @@
 - `gxz phylo --index FILE` writes a TSV of archive and member names, normalized FASTA bytes,
   sequence counts, total sequence lengths, per-member CRC-64/XZ checksums and assembly
   fingerprints compatible with SeqKit v2.14.0 `sum -t dna`.
+- `gxz bms -k K` (experimental): with `--small` and *k* > 20, distant repeats are found with a
+  sampled exact seed of *k*/2 + 1 bases (12–20) instead of the occurrence chain of 13-mers, whose
+  cost grows with the history on superstrings of 1 Gbp and more (issue #2). New expert settings
+  `far-seed` and `far-sample`. Archives without `-k` are unchanged.
 
 ## 0.1.0 (2026-12-16)
 

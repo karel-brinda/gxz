@@ -730,6 +730,8 @@ typedef struct {
 	uint32_t *dk_cand; // ... and the table entries, read ahead
 	uint32_t *dp_hd;   // per DP position: distance of the DNA parser's
 	uint16_t *dp_hl;   // match there (0 = none) and its remaining length
+	uint32_t *far_hd;  // the same with the far seed's matches merged in
+	uint16_t *far_hl;
 	uint64_t dna_dp_bytes;
 	bool live_done; // resolved and range coded in one pass
 	uint64_t text_bytes;
@@ -829,6 +831,11 @@ typedef struct {
 	uint32_t dt_ring;    // positions covered by dt_prev
 	uint32_t *dt_prev;   // earlier occurrence of the longest seed, by position
 	unsigned dt_chain;   // occurrences tried beyond the nearest (0 = none)
+	unsigned far_f;      // far seed: bases (0 = none; see far_block)
+	uint64_t far_mask;   // ... 2 bits per base
+	uint64_t far_smask;  // sampled when the seed's hash has these bits 0
+	size_t far_nb;       // buckets (power of two)
+	struct far_bucket *far_tab;
 	unsigned text_inherit; // text: shortest match that is inherited (0 = off)
 	unsigned text_inh_div; // ... and divisor of the chain depths then (0: no search)
 	unsigned dt_nsm;     // seed lengths with a table of their own
@@ -3069,11 +3076,166 @@ dt_read(const genc *e, uint32_t w, uint32_t abs32, uint32_t *ent)
 }
 
 
+// Long-distance search (far seed; settings 48, 49), for the optimal
+// parse of BMS superstrings with a long history. The idea is that of the
+// long-distance matcher of zstd (lib/compress/zstd_ldm.c: positions
+// sampled by a hash of their content, buckets of a few entries with a
+// checksum, candidates verified and extended in both directions); no code
+// is shared. An exact seed of far_f bases (2 bits each, at most 32) is
+// sampled by its own hash, one position in 2^setting 49, so that every
+// copy of a repeat is sampled at the same offsets. A bucket keeps the
+// FAR_B most recent sampled positions that hash to it, each with a
+// checksum of its seed (the seed itself up to 16 bases): a query reads
+// one cache line and touches the window only for candidates that share
+// the seed, where the chain of the longest table seed (dt_prev) follows
+// up to 32 earlier occurrences of a 13-mer, mostly chance ones in a
+// history of a gigabyte (gxz issue #2).
+#define FAR_B 4
+struct far_bucket {
+	uint32_t pos[FAR_B];
+	uint32_t chk[FAR_B];
+};
+
+
+GXZ_INLINE uint64_t
+far_mix(uint64_t x)
+{
+	x ^= x >> 31;
+	x *= UINT64_C(0x9E3779B97F4A7C15);
+	x ^= x >> 29;
+	x *= UINT64_C(0xBF58476D1CE4E5B9);
+	x ^= x >> 32;
+	return x;
+}
+
+
+GXZ_INLINE uint32_t
+far_chk(uint64_t x)
+{
+	return (uint32_t)x ^ (uint32_t)(x >> 32);
+}
+
+
+/// The far seed at p (first base in the high bits).
+GXZ_INLINE uint64_t
+far_seed(const genc *e, const uint8_t *p)
+{
+	uint64_t x = 0;
+	for (unsigned j = 0; j < e->far_f; ++j)
+		x = (x << 2) | DT_CODE(p[j]);
+	return x;
+}
+
+
+/// Remember the sampled position v with seed x.
+GXZ_INLINE void
+far_put(const genc *e, struct far_bucket *b, uint32_t c, uint32_t v)
+{
+	(void)e;
+	memmove(b->pos + 1, b->pos, (FAR_B - 1) * sizeof(uint32_t));
+	memmove(b->chk + 1, b->chk, (FAR_B - 1) * sizeof(uint32_t));
+	b->pos[0] = v;
+	b->chk[0] = c;
+}
+
+
+/// Insert the sampled positions of [off, off + len) whose seed ends
+/// before lim.
+static void
+far_insert_range(const genc *e, size_t off, size_t len, size_t lim)
+{
+	const unsigned f = e->far_f;
+	if (off + f > lim)
+		return;
+	size_t end = off + len;
+	if (end > lim + 1 - f)
+		end = lim + 1 - f;
+	if (off >= end)
+		return;
+	const uint8_t *const buf = e->buf;
+	uint64_t x = far_seed(e, buf + off);
+	for (size_t p = off; ; ) {
+		const uint64_t h = far_mix(x);
+		if ((h & e->far_smask) == 0)
+			far_put(e, e->far_tab + ((h >> 8) & (e->far_nb - 1)),
+					far_chk(x), (uint32_t)(p + e->base));
+		if (++p >= end)
+			break;
+		x = ((x << 2) | DT_CODE(buf[p + f - 1])) & e->far_mask;
+	}
+}
+
+
+/// The far seed's matches of the DP block [off, off + n), merged into
+/// the hints hd/hl (or none) as sl->far_hd/far_hl: at every position
+/// the distance whose match there remains longest. The block's sampled
+/// positions are inserted after their query.
+static void
+far_block(const genc *e, slice_t *sl, size_t off, size_t n, size_t lim,
+		const uint32_t *hd, const uint16_t *hl)
+{
+	uint32_t *const fd = sl->far_hd;
+	uint16_t *const fl = sl->far_hl;
+	if (hd != NULL) {
+		memcpy(fd, hd, n * sizeof(uint32_t));
+		memcpy(fl, hl, n * sizeof(uint16_t));
+	} else {
+		memset(fd, 0, n * sizeof(uint32_t));
+		memset(fl, 0, n * sizeof(uint16_t));
+	}
+	const unsigned f = e->far_f;
+	if (off + f > lim)
+		return;
+	size_t nq = lim + 1 - f - off;
+	if (nq > n)
+		nq = n;
+	const uint8_t *const buf = e->buf;
+	uint64_t x = far_seed(e, buf + off);
+	for (size_t i = 0; i < nq; ++i) {
+		const size_t cur = off + i;
+		if (i > 0)
+			x = ((x << 2) | DT_CODE(buf[cur + f - 1])) & e->far_mask;
+		const uint64_t h = far_mix(x);
+		if ((h & e->far_smask) != 0)
+			continue;
+		struct far_bucket *const b = e->far_tab
+				+ ((h >> 8) & (e->far_nb - 1));
+		const uint32_t c = far_chk(x);
+		const uint32_t abs32 = (uint32_t)(cur + e->base);
+		const size_t room = n - i;
+		for (unsigned j = 0; j < FAR_B; ++j) {
+			if (b->chk[j] != c)
+				continue;
+			const uint32_t d = abs32 - b->pos[j];
+			if (d == 0 || d > e->hist || d > cur || fd[i] == d)
+				continue;
+			const size_t lf = mlen(buf + cur, buf + cur - d, room);
+			if (lf < (f < room ? f : room))
+				continue; // the checksum, not the seed, matched
+			size_t bmax = i < cur - d ? i : cur - d;
+			const size_t lb = mlen_back(buf + cur, buf + cur - d,
+					bmax);
+			const size_t t = i + lf;
+			for (size_t q = i - lb; q < t; ++q) {
+				const size_t rem = t - q;
+				if (fl[q] < rem && fl[q] < 0xFFFF) {
+					fd[q] = d;
+					fl[q] = (uint16_t)(rem < 0xFFFF ? rem : 0xFFFF);
+				}
+			}
+		}
+		far_put(e, b, c, abs32);
+	}
+}
+
+
 /// Insert the positions [off, off + len) that have DT_LOOK bytes before
 /// lim.
 static void
 dt_insert_range(const genc *e, size_t off, size_t len, size_t lim)
 {
+	if (e->far_f != 0)
+		far_insert_range(e, off, len, lim);
 	if (off + DT_LOOK > lim)
 		return;
 	size_t end = off + len;
@@ -3331,6 +3493,13 @@ dp_block(const genc *e, slice_t *sl, simctx *sim, size_t off, size_t n,
 			for (uint32_t k = 0; k < 64; ++k)
 				dps_tab[ls][k] = price_bittree(m->dist_slot[ls], 6,
 						k);
+	}
+
+	// Far seed: its matches join the hints of the block.
+	if (dna && e->far_f != 0 && n > 0) {
+		far_block(e, sl, off, n, dk_lim, hd, hl);
+		hd = sl->far_hd;
+		hl = sl->far_hl;
 	}
 
 	// Positions [0, nq) of the block have DT_LOOK bytes before dk_lim.
@@ -3931,6 +4100,8 @@ resolve_slice(genc *e, slice_t *sl, lzenc *z)
 		sl->dk_cand = xmalloc((DP_MAX + 2) * DT_NK_MAX * sizeof(uint32_t));
 		sl->dp_hd = xmalloc((DP_MAX + 2) * sizeof(uint32_t));
 		sl->dp_hl = xmalloc((DP_MAX + 2) * sizeof(uint16_t));
+		sl->far_hd = xmalloc((DP_MAX + 2) * sizeof(uint32_t));
+		sl->far_hl = xmalloc((DP_MAX + 2) * sizeof(uint16_t));
 		ta_init(&sl->lta, 1U << 16, 13, e->text_depth2 != 0);
 	} else {
 		sl->lta.len = 0;
@@ -4851,6 +5022,8 @@ genc_finish(gxz_archive *a)
 			free(set[j].dk_cand);
 			free(set[j].dp_hd);
 			free(set[j].dp_hl);
+			free(set[j].far_hd);
+			free(set[j].far_hl);
 			if (set[j].dp != NULL)
 				ta_free(&set[j].lta);
 		}
@@ -4862,6 +5035,7 @@ genc_finish(gxz_archive *a)
 	free(e->dt_mem);
 	free(e->dt_big_mem);
 	free(e->dt_prev);
+	free(e->far_tab);
 	free(e->head);
 	free(e->chain);
 	free(e->cs_head);
@@ -5164,6 +5338,22 @@ gxz_genome_open(FILE *out, const gxz_opts *opts)
 			}
 			e->dt_prev = xcalloc((size_t)e->dt_ring, sizeof(uint32_t));
 		}
+	}
+	// Far seed (settings 48, 49): one bucket slot per sampled position of
+	// the history (2^setting 49 bytes), at least 2^16 buckets. At 1500
+	// MiB and every 8th position: 2^26 buckets, 2 GiB (the chain it
+	// replaces takes 4 bytes per position, 6 GB).
+	e->far_f = e->dna_dp ? S.v[48] : 0;
+	if (e->far_f != 0) {
+		e->far_mask = e->far_f >= 32 ? ~UINT64_C(0)
+				: (UINT64_C(1) << (2 * e->far_f)) - 1;
+		e->far_smask = (UINT64_C(1) << S.v[49]) - 1;
+		const uint64_t entries = (uint64_t)e->hist >> S.v[49];
+		size_t nb = (size_t)1 << 16;
+		while ((uint64_t)nb * FAR_B < entries)
+			nb <<= 1;
+		e->far_nb = nb;
+		e->far_tab = xcalloc(nb, sizeof(struct far_bucket));
 	}
 	e->head = xcalloc((size_t)1 << e->hbits, sizeof(uint32_t));
 	e->chain = xcalloc((size_t)1 << e->ring_bits, sizeof(uint32_t));

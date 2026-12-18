@@ -86,6 +86,8 @@ static const struct {
 	{ 45, 0, NA, NA },       // limit of the occurrence ring in MiB (0: automatic)
 	{ 46, 16, 0, 0 },        // text: inherit the previous match from this length
 	{ 47, 0, NA, NA },       // text: depth divisor of inherited positions
+	{ 48, 0, NA, NA },       // far seed: bases (0: none; see gxz_enc.c, far_*)
+	{ 49, 3, NA, NA },       // log2 of the far seed's sampling interval
 };
 
 
@@ -176,6 +178,11 @@ static const struct {
 		"text search: depth of the 6-byte chain (0: none)" },
 	{ "text-nice", 13, K_INT, 4, 273, "bytes",
 		"text search: stop at a match of this length" },
+	{ "far-seed", 48, K_INT, 0, 32, "bases",
+		"exact seed of the long-distance search, 0 = none (optimal; "
+		"replaces chain; bms -k sets it for --small)" },
+	{ "far-sample", 49, K_POW2, 1, 64, "positions",
+		"sampling interval of the far seed (power of two)" },
 };
 
 #define N_NAMED (sizeof(tune_named) / sizeof(tune_named[0]))
@@ -348,6 +355,46 @@ gxz_settings_resolve(const gxz_opts *o, gxz_settings *s, char *err,
 		if (NAMED(42))
 			return fail(err, errlen, "chain=%u needs parser=optimal",
 					s->v[42]);
+		s->v[42] = 0;
+		s->src[42] = GXZ_SRC_DERIVED;
+	}
+	// Far seed (BMS superstrings, --small): from k when gxz bms -k
+	// gives it (provisional rule). A match that reaches back a gigabyte
+	// pays off from about 16 bases (distance about 30 bits, literals
+	// about 3.4 bits per base). At k = 31 most repeats are shorter than
+	// k (hmicrou_k31: 0.8% of the matched bytes in matches over 32
+	// bases), so the seed is k/2 + 1 = 16 bases. At large k a pangenome
+	// is a set of diverged copies: ecoli_k63 codes 41% of its bytes as
+	// rep0 after a mismatch, new matches are mostly 33...64 bases, and
+	// matches of more than k bases occur (repeated k-mers). Rep0 follows
+	// a copy once one exact stretch is found, so the seed stops at 20
+	// bases, short enough to fit between SNPs. None for k <= 20.
+	// Not yet within the --small target (development runs, loaded host,
+	// ecoli_k31 prefixes): 100 MB +0.47% superstring member, 0.56x the
+	// CPU time; 400 MB +2.06%, 0.21x the CPU time and 1.34 instead of
+	// 2.21 GiB. The far-seed archive splits matches of 25...32 bases
+	// into 9...24-base pieces (sampling 1/8 misses about 13% of
+	// 30-base matches; buckets of 4 evict old positions).
+	if (o->data == GXZ_DATA_MS && small && o->kmer > 0 && !GIVEN(48)) {
+		const unsigned f = o->kmer / 2 + 1;
+		s->v[48] = o->kmer <= 20 ? 0 : f > 20 ? 20 : f < 12 ? 12 : f;
+		s->src[48] = GXZ_SRC_DERIVED;
+	}
+	if (s->v[48] != 0 && (s->v[48] < 12 || s->v[48] > 32))
+		return fail(err, errlen, "far-seed=%u: 0 or 12...32 bases",
+				s->v[48]);
+	if (s->v[49] > 6)
+		return fail(err, errlen, "far-sample: at most 64 (log2 at "
+				"most 6)");
+	if (!s->optimal && s->v[48] != 0) {
+		if (NAMED(48))
+			return fail(err, errlen, "far-seed=%u needs "
+					"parser=optimal", s->v[48]);
+		s->v[48] = 0;
+		s->src[48] = GXZ_SRC_DERIVED;
+	}
+	// The far seed replaces the chain of earlier occurrences.
+	if (s->v[48] != 0 && s->v[42] != 0 && !GIVEN(42)) {
 		s->v[42] = 0;
 		s->src[42] = GXZ_SRC_DERIVED;
 	}

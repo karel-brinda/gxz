@@ -169,6 +169,12 @@ eq "coarse-stride follows stride (numeric)" "phylo --fast -T1" "$P" --tune=1:5,1
 eq "numeric: a later item wins" "phylo --fast -T1" "$P" --tune=1:2,1:3 -- --tune=1:3
 eq "numeric dictionary below 64 MiB is raised" "phylo -T1" "$P" --tune=43:16 -- --tune=43:64
 eq "numeric 43:0 = not given" "phylo --small -T1" "$P" --tune=43:0 -- --tune=3:64
+eq "named = numeric (far seed)" "bms --small -T1" "$B" --tune=far-seed=14,far-sample=4 -- --tune=48:14,49:2
+eq "bms -k 31 = far-seed=16 (--small)" "bms --small -T1" "$B" -k 31 -- --tune=far-seed=16
+eq "bms -k 63 = far-seed=20 (--small)" "bms --small -T1" "$B" -k 63 -- --tune=far-seed=20
+eq "bms -k 20 = no -k (--small)" "bms --small -T1" "$B" -k 20 -- --tune=far-seed=0
+eq "bms -k 31 = no -k (default)" "bms -T1" "$B" --kmer=31 -- --tune=chain=4
+eq "bms -k does not override far-seed" "bms --small -T1" "$B" -k 31 --tune=far-seed=0 -- --tune=chain=32
 # option order relative to the preset and the command options
 total=$((total + 1))
 "$g" phylo --tune=stride=8 --fast -T1 $P "$t/a.out" 2> /dev/null; "$g" phylo -l -T1 -d batch --fast "$t/list.txt" --tune=stride=8 "$t/b.out" 2> /dev/null
@@ -184,6 +190,34 @@ else
 	echo "FAIL  overridden run: same archive, or other content"
 fi
 rm -f "$t/a.out" "$t/b.out" "$t/a.tar" "$t/b.tar"
+
+# -k derives the far seed for bms --small only: k/2 + 1 within 12...20, none
+# up to k = 20; the far seed then replaces the chain unless the chain is given.
+for kv in "15 0 32" "20 0 32" "21 12 0" "31 16 0" "39 20 0" "127 20 0" "1023 20 0"; do
+	set -- $kv
+	total=$((total + 1))
+	"$g" bms --small -k "$1" --show-settings > "$t/s.txt" 2> "$t/err"
+	f=$(awk '$1 == "far-seed" {print $2}' "$t/s.txt"); c=$(awk '$1 == "chain" {print $2}' "$t/s.txt")
+	if [ "$f" = "$2" ] && [ "$c" = "$3" ]; then pass=$((pass + 1)); else echo "FAIL  bms --small -k $1: far-seed=$f chain=$c, expected $2 and $3"; fi
+done
+total=$((total + 1))
+if [ "$("$g" bms -k 31 --show-settings | awk '$1 == "far-seed" {print $2}')" = 0 ] \
+		&& [ "$("$g" bms --small -k 31 --tune=chain=8 --show-settings | awk '$1 == "chain" {print $2}')" = 8 ]; then
+	pass=$((pass + 1))
+else
+	echo "FAIL  -k outside --small, or with a given chain"
+fi
+# the far seed changes the archive, not what its superstring decodes to (stock xz)
+total=$((total + 1))
+"$g" bms --small -T1 $B "$t/a.out" 2> /dev/null; "$g" bms --small -T1 --tune=far-seed=12,far-sample=1 $B "$t/b.out" 2> /dev/null
+mkdir -p "$t/db"
+if [ -s "$t/b.out" ] && ! cmp -s "$t/a.out" "$t/b.out" && tar -xf "$t/b.out" -C "$t/db" \
+		&& "$xz" -dc "$t/db/x.superstr.xz" | cmp -s - "$t/x.superstr"; then
+	pass=$((pass + 1))
+else
+	echo "FAIL  far seed: same archive, or other content"
+fi
+rm -rf "$t/a.out" "$t/b.out" "$t/db"
 
 # 4. -v reports the choices on stderr and leaves stdout to the archive.
 total=$((total + 1))
@@ -232,7 +266,7 @@ bad "negative number" phylo --fast --tune=candidates=-1 $P
 bad "number with a tail" phylo --fast --tune=candidates=4x $P
 bad "overflow (named)" phylo --fast --tune=candidates=99999999999999999999 $P
 bad "overflow (numeric)" phylo --fast --tune=3:99999999999999999999 $P
-bad "index out of range" phylo --fast --tune=48:1 $P
+bad "index out of range" phylo --fast --tune=50:1 $P
 bad "index without value" phylo --fast --tune=3: $P
 bad "negative numeric value" phylo --fast --tune=3:-1 $P
 bad "stride not a power of two" phylo --fast --tune=stride=6 $P
@@ -270,6 +304,16 @@ bad "--tune with --stock" phylo --stock --tune=stride=8 $P
 bad "bms: duplicate name" bms --fast --tune=stride=8,stride=8 $B
 bad "bms: optimal parser with threads" bms --fast -T4 --tune=parser=optimal $B
 bad "bms: chain with the wave parser" bms --fast --tune=chain=4 $B
+bad "bms: far-seed with the wave parser" bms --fast --tune=far-seed=16 $B
+bad "bms: far-seed below 12" bms --small --tune=far-seed=11 $B
+bad "bms: far-seed above 32" bms --small --tune=far-seed=33 $B
+bad "bms: far-sample not a power of two" bms --small --tune=far-sample=3 $B
+bad "bms: far-sample above 64" bms --small --tune=far-sample=128 $B
+bad "bms: numeric far-sample above 6" bms --small --tune=49:7 $B
+bad "bms: k zero" bms --small -k 0 $B
+bad "bms: k with a tail" bms --small -k 31x $B
+bad "bms: k above 1023" bms --small --kmer=1024 $B
+bad "phylo: -k" phylo --small -k 31 $P
 for a in "--show-settings=xml" "--help=presets" "--stock --show-settings"; do
 	total=$((total + 1))
 	if "$g" phylo $a > /dev/null 2> "$t/err"; then echo "FAIL  '$a' accepted"; else pass=$((pass + 1)); fi
@@ -282,7 +326,7 @@ if "$g" phylo --help | grep -q -- "--help=tune" && "$g" bms --help | grep -q -- 
 total=$((total + 1))
 h=$("$g" phylo --help=tune)
 miss=
-for k in parser dict seed stride coarse-stride candidates horizon dp-min dp-anchor chain text-depth text-depth2 text-nice; do
+for k in parser dict seed stride coarse-stride candidates horizon dp-min dp-anchor chain text-depth text-depth2 text-nice far-seed far-sample; do
 	printf '%s\n' "$h" | grep -q "^  $k " || miss="$miss $k"
 done
 if [ -z "$miss" ] && printf '%s\n' "$h" | grep -q -- "--show-settings"; then pass=$((pass + 1)); else echo "FAIL  --help=tune misses:$miss"; fi
