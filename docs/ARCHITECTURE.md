@@ -66,12 +66,13 @@ bytes it is given, whatever they are.
   decided. `gxz_settings_resolve()` applies, in this order: shared defaults and preset (`tune_base[]`), data mode
   (`mode_policy[]`: rows of (data mode, preset, index, value); BMS has nine rows: for `--fast` a denser 16-mer
   index and diagonals followed through denser mismatches, for default and `--small` an occurrence chain of the
-  longest seed), explicit overrides (`--tune`), then derived values and checks (thread count, dependencies
+  longest seed; with `gxz bms -k` and `--small`, a sampled exact seed of *k*/2 + 1 bases replaces the chain for
+  *k* > 20), explicit overrides (`--tune`), then derived values and checks (thread count, dependencies
   between settings, memory of the host).
 - Its result, `gxz_settings`, is what the command line validates before an output is opened, what
   `--show-settings` and `--help=tune` print, and what `gxz_genome_open` (`gxz_enc.c`) reads; the comments there
   say why each default is what it is.
-- Thirteen settings have a name, a unit and checked dependencies (`--tune=NAME=VALUE`; `tune_named[]`, listed by
+- Fifteen settings have a name, a unit and checked dependencies (`--tune=NAME=VALUE`; `tune_named[]`, listed by
   `gxz --help=tune`). All settings are reachable by index (`--tune=IDX:VALUE`), which development scripts use.
   Names are strict: a value out of range, a duplicate, or a setting without effect (`dp-min` with the wave
   parser, `parser=optimal` with threads, a history other than 64 MiB with the wave parser) is refused. Indices

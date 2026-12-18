@@ -88,6 +88,8 @@ usage(FILE *f)
 "  <mask>                one line of 0/1         -> .bz2 (bzip2 -9)\n"
 "  -j, --joins=FILE      unitig joins, 0/1       -> .bz2 (bzip2 -9)\n"
 "  -a, --abundances=FILE one number per unitig   -> .bz2 (bzip2 -9)\n"
+"  -k, --kmer=K          k of the k-mers (optional): sets the long-distance\n"
+"                        seed of --small from k (see --help=tune, far-seed)\n"
 "\n"
 "GXZ stores every nucleotide in order, in uppercase. The separate 0/1\n"
 "mask is preserved byte for byte, as are joins and abundances. Split\n"
@@ -275,6 +277,24 @@ parse_threads(const char *s)
 			gxz_die("invalid thread count: '%s'", s);
 		v = v * 10 + (*c - '0');
 	}
+	return v;
+}
+
+
+/// k of gxz bms -k: decimal, 1...1023.
+static unsigned
+parse_kmer(const char *s)
+{
+	if (*s == '\0' || strlen(s) > 4)
+		gxz_die("invalid k: '%s'", s);
+	unsigned v = 0;
+	for (const char *c = s; *c != '\0'; ++c) {
+		if (*c < '0' || *c > '9')
+			gxz_die("invalid k: '%s'", s);
+		v = v * 10 + (unsigned)(*c - '0');
+	}
+	if (v < 1 || v > 1023)
+		gxz_die("invalid k: '%s' (1...1023)", s);
 	return v;
 }
 
@@ -549,6 +569,9 @@ main(int argc, char **argv)
 			} else if (command == CLI_BMS
 					&& long_opt(a, "--abundances", &inl)) {
 				ms_paths[3] = opt_arg(argc, argv, &i, inl);
+			} else if (command == CLI_BMS
+					&& long_opt(a, "--kmer", &inl)) {
+				opts.kmer = parse_kmer(opt_arg(argc, argv, &i, inl));
 			} else if (strcmp(a, "--list") == 0) {
 				lists = true;
 			} else if (strcmp(a, "--force") == 0) {
@@ -611,6 +634,10 @@ main(int argc, char **argv)
 			} else if (*c == 'h') {
 				usage(stdout);
 				return 0;
+			} else if (command == CLI_BMS && *c == 'k') {
+				opts.kmer = parse_kmer(opt_arg(argc, argv, &i,
+						c[1] != '\0' ? c + 1 : NULL));
+				break;
 			} else if (command == CLI_BMS
 					&& (*c == 'j' || *c == 'a')) {
 				ms_paths[*c == 'j' ? 2 : 3] = opt_arg(argc, argv,

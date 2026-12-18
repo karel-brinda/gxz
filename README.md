@@ -188,6 +188,7 @@ tar -xf x.bms && xz -d x.superstr.xz && bzip2 -d x.mask.bz2 x.joins.bz2 x.abunda
 * **`<mask>`**, optional **`-j`/`--joins=FILE`**, and optional **`-a`/`--abundances=FILE`** → `<file>.bz2` via unmodified `libbz2` level 9 (byte-identical to `bzip2 -9`, preserved byte for byte).
 * Before writing, `gxz bms` checks that mask and joins are `0`/`1` digits matching the superstring length (optional trailing newline ignored) and that the abundance count matches the unitig count.
 * With `--fast`, `-T<N>` runs the superstring encoder and the `libbz2` members in parallel. `-d`/`--dir` sets an optional member directory prefix. Run `gxz bms -h` for all options.
+* **`-k`/`--kmer=K`** (experimental) gives the *k* of the *k*-mers. With `--small` and *k* > 20, the search for distant repeats uses an exact seed of *k*/2 + 1 bases (12–20), sampled on one position in 8, instead of the chain of 13-mer occurrences, which slows down on superstrings of 1 Gbp and more ([#2](https://github.com/karel-brinda/gxz/issues/2)). Without `-k`, or with *k* ≤ 20, the archive is the same as without the option.
 
 
 ### 3.3. Raw byte streams (gxz raw)

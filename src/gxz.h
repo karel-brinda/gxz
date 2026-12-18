@@ -34,7 +34,7 @@
 #define GXZ_DICT_SIZE (UINT32_C(1) << 26) // 64 MiB, preset -9
 #define GXZ_DICT_MAX_MIB 1500U // longest history (MiB): that of the reference BMM
 #define GXZ_DICT_AUTO 65535U   // setting 43 (MiB): what the input needs
-#define GXZ_NTUNE 48           // indices of encoder settings
+#define GXZ_NTUNE 50           // indices of encoder settings
 
 #ifndef GXZ_VERSION
 #	define GXZ_VERSION "unknown" // set by the build (CMakeLists.txt)
@@ -128,6 +128,9 @@ typedef struct {
 	// Total number of input bytes if known in advance, else 0 (--small
 	// then declares no larger dictionary than the input needs).
 	uint64_t size_hint;
+	// k of the k-mers of a BMS superstring (gxz bms -k), 0 = not given:
+	// sets the far seed of --small (gxz_tune.c).
+	unsigned kmer;
 	// Explicit overrides of encoder settings (--tune): value + 1, 0 = not
 	// given; tune_kind says how each was given. See gxz_tune.c.
 	int tune[GXZ_NTUNE];
