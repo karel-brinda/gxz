@@ -1,6 +1,6 @@
 # GXZ – XZ for genomic data
 
-Fast, domain-specialized [XZ](https://tukaani.org/xz/) compression for genomic data. On phylogenetically ordered bacterial genome collections (single-threaded, `--fast`), GXZ compresses roughly **290× faster than `xz -9`** (~35× faster in the default preset within 1% of `xz -9` size), **10× faster than [AGC](https://github.com/refresh-bio/agc)**, and **1.3× faster than [MBGC2](https://github.com/kowallus/mbgc)** (geometric mean across 7 benchmark collections) while writing standard `.xz` streams (and standard `.bz2` bit vectors in BMS archives). Everything it produces decompresses with unmodified `xz`, `tar`, and `bzip2` — no custom format, no GXZ decompressor.
+Fast, domain-specialized [XZ](https://tukaani.org/xz/) compression for genomic data, tuned for specific genomic regimes such as bacterial genomes and genomic *k*-mer superstrings. On phylogenetically ordered bacterial genomes (single-threaded, `--fast`), GXZ compresses roughly **290× faster than `xz -9`** (~35× faster in the default preset within 1% of `xz -9` size), **10× faster than [AGC](https://github.com/refresh-bio/agc)**, and **1.3× faster than [MBGC2](https://github.com/kowallus/mbgc)** (geometric mean across 7 benchmark collections) while writing standard `.xz` streams (and standard `.bz2` bit vectors in BMS archives). Everything it produces decompresses with unmodified `xz`, `tar`, and `bzip2` — no custom format, no GXZ decompressor.
 
 [![Project Info](https://img.shields.io/badge/Project-Info-blue)](https://brinda.eu/mof)
 [![CI](https://github.com/karel-brinda/gxz/actions/workflows/ci.yml/badge.svg)](https://github.com/karel-brinda/gxz/actions/workflows/ci.yml)
@@ -17,20 +17,25 @@ Fast, domain-specialized [XZ](https://tukaani.org/xz/) compression for genomic d
     * [3.1. Phylogenetically ordered genomes (gxz phylo)](#31-phylogenetically-ordered-genomes-gxz-phylo)
     * [3.2. Masked superstrings (gxz bms)](#32-masked-superstrings-gxz-bms)
     * [3.3. Raw byte streams (gxz raw)](#33-raw-byte-streams-gxz-raw)
+    * [3.4. Extending GXZ to your own genomic data](#34-extending-gxz-to-your-own-genomic-data)
 * [4. FAQ](#4-faq)
-* [5. Extending GXZ to your own genomic data](#5-extending-gxz-to-your-own-genomic-data)
-* [6. Related papers and software](#6-related-papers-and-software)
-* [7. Issues](#7-issues)
-* [8. Changelog](#8-changelog)
-* [9. License](#9-license)
-* [10. Contact](#10-contact)
+    * [4.1. Does nucleotide case matter?](#41-does-nucleotide-case-matter)
+    * [4.2. What is the difference between GXZ's `-T` and `xz -T`?](#42-what-is-the-difference-between-gxzs--t-and-xz--t)
+    * [4.3. How much memory does GXZ use?](#43-how-much-memory-does-gxz-use)
+    * [4.4. What if another `gxz` command is already installed?](#44-what-if-another-gxz-command-is-already-installed)
+    * [4.5. How was GXZ developed?](#45-how-was-gxz-developed)
+* [5. Related papers and software](#5-related-papers-and-software)
+* [6. Issues](#6-issues)
+* [7. Changelog](#7-changelog)
+* [8. License](#8-license)
+* [9. Contact](#9-contact)
 
 <!-- vim-markdown-toc -->
 
 
 ## 1. Overview
 
-Standard `xz -9` achieves strong compression on structured genomic data, but it is tuned for arbitrary byte streams: it runs slowly on gigabytes of DNA, and `xz -T` splits streams into independent blocks that reset the dictionary and lose cross-genome matches. GXZ keeps the standard `.xz` format and replaces the encoder with genomic match-finding and continuous-dictionary multithreading.
+Standard `xz -9` achieves strong compression on structured genomic data, but it is designed for generic data: it runs slowly on gigabytes of DNA, and `xz -T` splits streams into independent blocks that reset the dictionary and lose cross-genome matches. GXZ keeps the standard `.xz` format and replaces the encoder with genomic match-finding and continuous-dictionary multithreading.
 
 | Command | Input | Output |
 |---|---|---|
@@ -43,6 +48,18 @@ All three commands share three effort presets and the same command-line conventi
 
 ## 2. Installation
 
+**Bioconda:**
+
+```bash
+# with conda
+conda install -c conda-forge -c bioconda gxz
+
+# with pixi
+pixi global install -c conda-forge -c bioconda gxz
+```
+
+**From source (latest `main`):**
+
 Requirements (Linux x86-64/arm64, macOS arm64): a C11 compiler, CMake ≥ 3.16, `liblzma` (≥ 5.2, with headers), `zlib`, and `libbz2` (optional with `-DGXZ_BMS=OFF`).
 
 ```bash
@@ -51,10 +68,7 @@ Requirements (Linux x86-64/arm64, macOS arm64): a C11 compiler, CMake ≥ 3.16, 
 #   Fedora:        sudo dnf install gcc cmake pkgconf-pkg-config xz-devel zlib-devel bzip2-devel
 #   macOS:         brew install cmake xz pkgconf   (zlib and libbz2 come with macOS)
 
-# Latest release (v0.1.0):
-curl -L https://github.com/karel-brinda/gxz/archive/refs/tags/v0.1.0.tar.gz | tar -xz && cd gxz-0.1.0
-#   or the development version:  git clone https://github.com/karel-brinda/gxz && cd gxz
-
+git clone https://github.com/karel-brinda/gxz && cd gxz
 cmake .
 make -j 4                               # builds ./gxz (and diagnostic tools aux/lzstat, aux/kcov)
 ctest --output-on-failure               # optional (needs python3, xz, bzip2, tar)
@@ -208,10 +222,27 @@ tar -cf - genomes/ | gxz raw --fast collection.tar.xz
 Run `gxz raw -h` for all options.
 
 
+### 3.4. Extending GXZ to your own genomic data
+
+If you have another genomic format where `xz` compresses well but encodes too slowly, GXZ is structured so you can specialize a new data mode without touching LZMA2 range coding, `.xz` framing, or decoders:
+
+```text
+inputs ──► input adapter ──► bytes ──► shared LZMA2 encoder core ──► standard .xz
+           (mode-specific)                ▲
+                               domain policy (gxz_tune.c)
+```
+
+* **How it fits together:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) documents the three-layer split, buffer/dictionary contracts, and invariants.
+* **Step-by-step recipe:** [`docs/recipes/add-mode.md`](docs/recipes/add-mode.md) walks through adding a mode from scratch using `gxz bms` as the worked example (registering a mode, writing an input adapter, tuning policy rows, and verifying with standard tools).
+* **Inspecting and tuning:** test existing policies directly on your data with `gxz raw`, inspect where `.xz` bits go with `aux/lzstat` and copy distances with `aux/kcov` (sources in `tools/`), explore settings with `--tune=NAME=VALUE` (`gxz --help=tune`), and print an exact reproducible config line with `--show-settings[=json]`. (Custom `--tune` runs are outside preset size targets.)
+* **Rules and tests:** [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the hard invariants, `ctest` suites, and benchmarking protocol.
+
+
 ## 4. FAQ
 
 <a id="does-nucleotide-case-matter"></a>
-**Does nucleotide case matter?**
+### 4.1. Does nucleotide case matter?
+
 In `gxz phylo` and `gxz bms`, uppercase and lowercase bases are treated identically and stored in uppercase; original sequence capitalization is lost.
 
 | Command | Input | Recovered | Case behavior |
@@ -230,56 +261,44 @@ tar -xOf example.bms example.superstr.xz | xz -dc   # ACGT
 tar -xOf example.bms example.mask.bz2 | bzip2 -dc   # 1100
 ```
 
-**Why is GXZ's `-T` different from `xz -T`?**
+### 4.2. What is the difference between GXZ's `-T` and `xz -T`?
+
 Standard `xz -T` splits the stream into independent blocks with fresh dictionaries, losing matches across neighboring genomes. GXZ writes one `.xz` Stream and one Block with a single continuous dictionary across threads. `-T1` spawns no extra threads; `-T0` uses half of the host's logical cores.
 
-**How much memory does GXZ use?**
+### 4.3. How much memory does GXZ use?
+
 At `-T1`: roughly 0.5 GB for `--fast` and under 1 GB for the default preset (64 MiB dictionary, matching `xz -9` decoder RAM). `--small` retains up to 1500 MiB of history (scaled down automatically for smaller inputs and machines) and requires correspondingly more memory to decompress.
 
-**Why did `gxz` run a different program?**
-Some distributions ship an unrelated Go utility also named `gxz`. Check `gxz --version`, or invoke this binary by path (e.g., `./gxz`).
+### 4.4. What if another `gxz` command is already installed?
 
-**How was GXZ developed?**
-GXZ grew out of the [phylogenetic compression](https://brinda.eu/mof) project and was developed with AI coding agents (Claude, with reviews by other models) under human supervision. The commit history records the provenance of each adopted idea.
+Some distributions ship an unrelated Go utility also named `gxz`. Run `gxz --version` to check which binary is on your `PATH`, or invoke GXZ by explicit path (e.g., `./gxz`).
 
+### 4.5. How was GXZ developed?
 
-## 5. Extending GXZ to your own genomic data
-
-If you have another genomic format where `xz` compresses well but encodes too slowly, GXZ is structured so you can specialize a new data mode without touching LZMA2 range coding, `.xz` framing, or decoders:
-
-```text
-inputs ──► input adapter ──► bytes ──► shared LZMA2 encoder core ──► standard .xz
-           (mode-specific)                ▲
-                               domain policy (gxz_tune.c)
-```
-
-* **How it fits together:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) documents the three-layer split, buffer/dictionary contracts, and invariants.
-* **Step-by-step recipe:** [`docs/recipes/add-mode.md`](docs/recipes/add-mode.md) walks through adding a mode from scratch using `gxz bms` as the worked example (registering a mode, writing an input adapter, tuning policy rows, and verifying with standard tools).
-* **Inspecting and tuning:** test existing policies directly on your data with `gxz raw`, inspect where `.xz` bits go with `aux/lzstat` and copy distances with `aux/kcov` (sources in `tools/`), explore settings with `--tune=NAME=VALUE` (`gxz --help=tune`), and print an exact reproducible config line with `--show-settings[=json]`. (Custom `--tune` runs are outside preset size targets.)
-* **Rules and tests:** [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the hard invariants, `ctest` suites, and benchmarking protocol.
+GXZ originated from our work on [phylogenetic compression](https://brinda.eu/mof) and [masked superstrings](#5-related-papers-and-software), where `xz -9 -T1` achieves high compression ratios but at low encoding speed. Initially built on [XZ Utils](https://github.com/tukaani-project/xz) (v5.8.4; now standalone against `liblzma`), GXZ optimizes encoding for the structure of genomic data while preserving compatibility with unmodified `xz` decoders. It was developed primarily with Claude Fable 5.2, assisted by GPT Astra 6.2/6.3 and Gemini 4 Neon.
 
 
-## 6. Related papers and software
+## 5. Related papers and software
 
 * **Phylogenetic compression:** K. Břinda et al., *Efficient and robust search of microbial genomes via phylogenetic compression*, *Nature Methods* 22, 692–697 (2025) — [paper](https://www.nature.com/articles/s41592-025-02625-2), [website](https://brinda.eu/mof), [MiniPhy](https://github.com/karel-brinda/miniphy), [Phylign](https://github.com/karel-brinda/phylign), [Attotree](https://github.com/karel-brinda/attotree).
 * **Masked superstrings:** O. Sladký, P. Veselý, and K. Břinda, *Masked superstrings as a unified framework for textual k-mer set representations*, *bioRxiv* (2023) — [preprint](https://doi.org/10.1101/2023.02.01.526717), [KmerCamel](https://github.com/masked-superstrings/kmercamel).
 
 
-## 7. Issues
+## 6. Issues
 
 Please use [GitHub issues](https://github.com/karel-brinda/gxz/issues).
 
 
-## 8. Changelog
+## 7. Changelog
 
 See [`CHANGELOG.md`](CHANGELOG.md) and [Releases](https://github.com/karel-brinda/gxz/releases).
 
 
-## 9. License
+## 8. License
 
 [MIT](LICENSE). GXZ links `liblzma` (0BSD), `zlib` (zlib license), and `libbz2` (BSD-style bzip2 license).
 
 
-## 10. Contact
+## 9. Contact
 
 * [Karel Brinda](https://brinda.eu) \<karel.brinda@inria.fr\>
