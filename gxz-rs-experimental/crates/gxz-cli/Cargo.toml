@@ -1,0 +1,22 @@
+[package]
+name = "gxz-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The gxz binary of gxz-rs: command line, Phylo driver, input and output adapters, BMS and raw streams, stock engine (port of gxz.c, gxz_in.c, gxz_ms.c, gxz_bz2.c, gxz_out.c, gxz_seqkit.c, gxz_stock.c)"
+build = "build.rs"
+
+[[bin]]
+name = "gxz"
+path = "src/main.rs"
+
+[features]
+default = ["genome"]
+# The genome engine (gxz-core); without it the default engine is --stock,
+# as in the C build without GXZ_HAVE_GENOME_ENGINE.
+genome = ["dep:gxz-core"]
+
+[dependencies]
+gxz-api = { path = "../gxz-api" }
+gxz-tune = { path = "../gxz-tune" }
+gxz-core = { path = "../gxz-core", optional = true }

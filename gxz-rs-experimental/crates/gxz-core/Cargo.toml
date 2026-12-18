@@ -1,0 +1,23 @@
+[package]
+name = "gxz-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The genome engine of gxz-rs: the specialized LZMA2 encoder and CRC64 (port of gxz_enc.c and gxz_crc.c)"
+
+[features]
+default = []
+# Mirrors -DGXZ_PROFILE of the C build: the functions that are GXZ_INLINE in
+# C stay out of line, so that a sampling profiler attributes time to them.
+profile = []
+
+[dependencies]
+gxz-api = { path = "../gxz-api" }
+gxz-tune = { path = "../gxz-tune" }
+
+[[bin]]
+name = "gxz-core-harness"
+path = "src/bin/gxz-core-harness.rs"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(gxz_scalar)'] }
