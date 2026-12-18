@@ -265,12 +265,13 @@ inputs ──► input adapter ──► bytes ──► shared LZMA2 encoder co
 ### 4.1. Which preset should I use?
 
 ```mermaid
+%%{init: {"themeVariables": {"fontSize": "12px"}, "flowchart": {"nodeSpacing": 15, "rankSpacing": 20, "padding": 5, "useMaxWidth": false}}}%%
 flowchart TD
-    Q1{"Need max speed, repeated runs, or -T > 1?"}
-    Q1 -->|"Yes"| Fast["--fast (e.g., --fast -T8)"]
-    Q1 -->|"No"| Q2{"Long-lived archive where extra decoder RAM is fine?"}
-    Q2 -->|"No / unsure"| Default["default (-T1) — recommended start"]
-    Q2 -->|"Worth testing"| Small["--small (-T1) — test on a sample first"]
+    Q1{"Max speed, repeated runs, or -T > 1?"}
+    Q1 -->|Yes| Fast["--fast (e.g., -T8)"]
+    Q1 -->|No| Q2{"Long-term archive, extra decoder RAM OK?"}
+    Q2 -->|No / unsure| Default["default (-T1): recommended"]
+    Q2 -->|Yes| Small["--small (-T1): test first"]
 ```
 
 * **Default (`-T1`)** stays close to `xz -9` size with the same 64 MiB decoder RAM (`gxz phylo -l genomes.list out.tar.xz`). **`--fast`** trades a looser size target (≤ 10% above `xz -9 -T1`) for speed and multithreading (`gxz phylo --fast -T8 -l genomes.list out.tar.xz`). **`--small` (`-T1`)** uses up to 1500 MiB of history, encodes slower, and needs more RAM for recipients to decompress ([4.4](#44-how-much-memory-does-gxz-use)); gains are not guaranteed, and very large superstrings (~1 Gbp+) currently slow down ([issue #2](https://github.com/karel-brinda/gxz/issues/2)).
