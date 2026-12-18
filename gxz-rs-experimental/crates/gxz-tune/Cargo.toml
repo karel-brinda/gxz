@@ -1,0 +1,9 @@
+[package]
+name = "gxz-tune"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Encoder settings of gxz-rs (the Rust port of gxz_tune.c): defaults, presets, data-mode policy, --tune, --show-settings"
+
+[dependencies]
+gxz-api = { path = "../gxz-api" }
